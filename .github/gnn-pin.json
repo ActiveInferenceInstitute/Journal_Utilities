@@ -1,7 +1,7 @@
 {
   "schema": "gnn-importer-pin/v1",
   "repository": "ActiveInferenceInstitute/Generalized_Notation_Notation",
-  "revision": "c0becd6aa1bf55e5b865c2fb96ae121232f2c6ca",
-  "tag": "v5.2.1",
-  "recorded": "2026-11-29"
+  "revision": "e2bba8ae2bb5c656558a59cfa5927229f3f4e436",
+  "tag": "v5.4.0",
+  "recorded": "2026-11-30"
 }
