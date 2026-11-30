@@ -50,8 +50,8 @@ See [Publishing integration](workflows/publishing.md) for provenance and digests
 ## GNN arm details
 
 - Pin: [`.github/gnn-pin.json`](../.github/gnn-pin.json), schema `gnn-importer-pin/v1`,
-  `ActiveInferenceInstitute/Generalized_Notation_Notation` at `v5.2.1`
-  (`c0becd6aa1bf55e5b865c2fb96ae121232f2c6ca`).
+  `ActiveInferenceInstitute/Generalized_Notation_Notation` at `v5.4.0`
+  (`e2bba8ae2bb5c656558a59cfa5927229f3f4e436`).
 - [`.github/GNN.md`](../.github/GNN.md) records what the job parses and type-checks.
 - The arm asks the check script for its install specs (`--requirements`), so the pin
   is read in exactly one place, then runs it in a throwaway `uv` environment. No
