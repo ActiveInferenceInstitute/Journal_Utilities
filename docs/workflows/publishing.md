@@ -9,14 +9,15 @@ or migrating another repository.
 - Gate: `uv run python run.py gate <arm>`, with `lint`, `format`, `types`, `test`,
   `test-full`, `docs` and `gnn` defined in [`run.py`](../../run.py).
 - Docs index: [`docs/documentation-index.md`](../documentation-index.md).
-- Manuscript command: none.
+- Manuscript render recipe: [Pinned Template stages 03 and 04](../manuscript/README.md#render-and-validate).
 - GNN pin: [`.github/gnn-pin.json`](../../.github/gnn-pin.json); its existing `gnn`
   arm remains authoritative.
 
 [`.aii/config.yaml`](../../.aii/config.yaml) records a task for each documented arm,
 uses the gate entry point, and replaces the missing integration-doc path with the
-docs index. The docs task records the absence of a manuscript command; the GNN task
-points to the existing pin.
+docs index. The docs task checks the documentation and publishing contract. Use the
+separate manuscript recipe to render and validate the report. The GNN task points
+to the existing pin.
 
 ## Canonical copies and drift checks
 

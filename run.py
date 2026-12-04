@@ -632,8 +632,8 @@ def gate_commands() -> dict[str, list[str]]:
 def gate_env(arm: str) -> dict[str, str]:
     """Environment for one arm.
 
-    `test` mirrors a hosted runner: the live-network download tests skip
-    themselves when `CI` is set (see `tests/journal_utilities/test_downloader.py`),
+    `test` mirrors a hosted runner: the live YouTube tests skip
+    themselves when `CI` is set (see `tests/journal_utilities/_live_youtube.py`),
     so the default arm is the same selection CI exercises. `test-full` removes
     `CI` on purpose — it must run every test this host can reach even when the
     caller's shell (or this very session) exports `CI=true`.
