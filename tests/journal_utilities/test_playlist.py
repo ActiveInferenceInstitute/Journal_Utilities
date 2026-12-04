@@ -21,6 +21,8 @@ from journal_utilities.youtube.playlist import (
     save_playlist_manifest,
 )
 
+from ._live_youtube import live_youtube
+
 # ---------------------------------------------------------------------------
 # PlaylistInfo dataclass
 # ---------------------------------------------------------------------------
@@ -196,6 +198,7 @@ class TestRateLimitSleep:
 # ---------------------------------------------------------------------------
 
 
+@live_youtube
 class TestEnumeratePlaylistsReal:
     """Real yt-dlp tests for playlist enumeration.
 
@@ -217,6 +220,7 @@ class TestEnumeratePlaylistsReal:
             assert p.title, f"Playlist {p.id} should have a title"
 
 
+@live_youtube
 class TestEnumeratePlaylistVideosReal:
     """Real yt-dlp tests for playlist video enumeration."""
 

@@ -7,11 +7,8 @@ Focus: transcripts and audio (per user requirement).
 """
 
 import json
-import os
 from pathlib import Path
 from unittest.mock import patch
-
-import pytest
 
 from journal_utilities.download.downloader import (
     DownloadResult,
@@ -26,17 +23,11 @@ from journal_utilities.download.downloader import (
     save_download_manifest,
 )
 
+from ._live_youtube import live_youtube
+
 # A known short Active Inference video for real download tests
 # "Generalized Coordinates in RxInfer.jl" — 9 min, has auto-captions
 KNOWN_VIDEO_ID = "qUJK1IDxKzg"
-
-# YouTube blocks requests from cloud-provider IPs (GitHub Actions runners),
-# so live-download tests can never pass in CI — run them locally only.
-live_youtube = pytest.mark.skipif(
-    os.environ.get("CI", "").lower() == "true",
-    reason="live YouTube download — blocked from CI runner IPs",
-)
-
 
 # ---------------------------------------------------------------------------
 # DownloadResult / DownloadStatus
