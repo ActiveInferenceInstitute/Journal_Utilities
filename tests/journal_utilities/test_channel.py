@@ -19,6 +19,8 @@ from journal_utilities.youtube.channel import (
     save_channel_manifest,
 )
 
+from ._live_youtube import live_youtube
+
 # ---------------------------------------------------------------------------
 # VideoInfo dataclass
 # ---------------------------------------------------------------------------
@@ -213,6 +215,7 @@ class TestManifestPersistence:
 # ---------------------------------------------------------------------------
 
 
+@live_youtube
 class TestEnumerateChannelVideosReal:
     """Tests using real yt-dlp to enumerate the Active Inference channel.
 
