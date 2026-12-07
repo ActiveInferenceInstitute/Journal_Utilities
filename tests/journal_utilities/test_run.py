@@ -487,3 +487,30 @@ def test_export_writer_failure_is_nonzero(export_corpus, monkeypatch):
 
     monkeypatch.setattr(Path, "write_text", guarded_write)
     assert run.cmd_export(cfg, argparse.Namespace()) == 1
+
+
+# ---------------------------------------------------------------------------
+# Gate report evidence lines
+# ---------------------------------------------------------------------------
+
+
+def test_gate_report_names_the_docs_verdict_not_the_last_subcheck():
+    from run import _arm_evidence
+
+    output = (
+        "OK: 807 tracked Markdown file(s), links and docs index consistent\n"
+        "identity: scripts/gate/identity_selftest.py matches publishing.md\n"
+    )
+    assert _arm_evidence(output) == (
+        "OK: 807 tracked Markdown file(s), links and docs index consistent",
+        "",
+    )
+
+
+def test_gate_report_names_the_gnn_verdict_not_the_installer_line():
+    from run import _arm_evidence, _gate_summary
+
+    verdict = '{"gnn-version": "6.0.0", "pin-revision": "' + "0" * 160 + '", "result": "verified"}'
+    output = f"{verdict}\nInstalled 113 packages in 1.04s\n"
+    assert _arm_evidence(output) == (verdict, "")
+    assert _gate_summary(output) == verdict[:160]

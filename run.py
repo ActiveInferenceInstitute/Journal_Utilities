@@ -668,15 +668,22 @@ def _toolchain_problem(python: str) -> str:
 
 
 def _gate_summary(output: str) -> str:
-    """One line that says what the arm concluded."""
+    """One line that says what the arm concluded, shortened for the terminal."""
+    return _gate_verdict(output)[:160]
+
+
+def _gate_verdict(output: str) -> str:
+    """The whole line that says what the arm concluded."""
     import re
 
-    interesting = re.compile(r"passed|failed|error|Success|All checks|already formatted|^OK:")
+    interesting = re.compile(
+        r'passed|failed|error|Success|All checks|already formatted|^OK:|"result": "'
+    )
     lines = [line.strip() for line in output.splitlines() if line.strip()]
     for line in reversed(lines):
         if interesting.search(line):
-            return line[:160]
-    return lines[-1][:160] if lines else ""
+            return line
+    return lines[-1] if lines else ""
 
 
 def _run_gate_arm(arm: str, command: list[str]) -> tuple[int, float, str]:
@@ -770,8 +777,7 @@ def _arm_evidence(output: str) -> tuple[str, str]:
             coverage = "TOTAL " + total.group("row").strip()
     if result:
         return result, coverage
-    last = [line.strip() for line in output.splitlines() if line.strip()]
-    return (last[-1] if last else ""), coverage
+    return _gate_verdict(output), coverage
 
 
 def _seconds(value: float | None) -> str:
