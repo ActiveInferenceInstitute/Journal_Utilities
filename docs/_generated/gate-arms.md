@@ -10,11 +10,11 @@ flatters `types` and `gnn` relative to their first run after a change.
 
 | Field | Value |
 | --- | --- |
-| Host | `macOS-27.0.1-arm64-arm-64bit` |
+| Host | `Linux-7.3.6-11-omarchy-x86_64-with-glibc2.44` |
 | Python | `3.12.16` |
-| uv | `uv 0.13.7 (Homebrew 2026-11-03 aarch64-apple-darwin)` |
-| Commit | `1d8945a` |
-| Measured | 2026-11-12T13:16:07Z |
+| uv | `uv 0.13.12 (093e301bd 2026-12-01 x86_64-unknown-linux-gnu)` |
+| Commit | `00e133c` |
+| Measured | 2026-12-07T17:59:38Z |
 
 ## Before and after
 
@@ -24,25 +24,25 @@ exist, so no honest comparison is possible.
 
 | Arm | Before (s) | After (s) | Δ (s) | After result |
 | --- | --- | --- | --- | --- |
-| `lint` | 0.33 | 0.07 | -0.26 | pass: All checks passed! |
-| `format` | 0.06 | 0.06 | -0.00 | pass: 142 files already formatted |
-| `types` | 12.91 | 0.90 | -12.01 | pass: Success: no issues found in 54 source files |
-| `test` | 42.67 | 17.02 | -25.65 | pass: 682 passed, 15 skipped, 2 warnings in 15.26s |
-| `test-full` | 104.21 | 62.51 | -41.70 | pass: 692 passed, 5 skipped, 2 warnings in 60.60s (0:01:00) |
-| `docs` | — | 1.60 | — | pass: OK: 790 tracked Markdown file(s), links and docs index consistent |
-| `gnn` | — | 1.68 | — | pass: {"gnn-version": "5.0.3", "models": 1, "pin-revision": "8f293d9ba810e6eda5c09842d9c7ed9ffa5f92c1", "pin-tag": "v5.0.3", "result": "verified", "source": "pinned-exemplar"} |
+| `lint` | 0.33 | 0.04 | -0.29 | pass: All checks passed! |
+| `format` | 0.06 | 0.04 | -0.02 | pass: 150 files already formatted |
+| `types` | 12.91 | 0.26 | -12.65 | pass: Success: no issues found in 55 source files |
+| `test` | 42.67 | 2.64 | -40.03 | pass: 609 passed, 31 skipped in 2.16s |
+| `test-full` | 104.21 | 44.07 | -60.14 | pass: 624 passed, 16 skipped in 43.40s |
+| `docs` | — | 2.40 | — | pass: OK: 807 tracked Markdown file(s), links and docs index consistent |
+| `gnn` | — | 3.98 | — | pass: {"gnn-version": "6.0.0", "models": 1, "pin-revision": "574a43ed25670d52e1e6c0a8418ab25cb2f47041", "pin-tag": "v6.0.0", "result": "verified", "source": "pinned-exemplar"} |
 
 ## Test evidence
 
 | Arm | Result | Coverage |
 | --- | --- | --- |
 | `lint` | All checks passed! | — |
-| `format` | 142 files already formatted | — |
-| `types` | Success: no issues found in 54 source files | — |
-| `test` | 682 passed, 15 skipped, 2 warnings in 15.26s | — |
-| `test-full` | 692 passed, 5 skipped, 2 warnings in 60.60s (0:01:00) | TOTAL 4780   1039    78% |
-| `docs` | OK: 790 tracked Markdown file(s), links and docs index consistent | — |
-| `gnn` | {"gnn-version": "5.0.3", "models": 1, "pin-revision": "8f293d9ba810e6eda5c09842d9c7ed9ffa5f92c1", "pin-tag": "v5.0.3", "result": "verified", "source": "pinned-exemplar"} | — |
+| `format` | 150 files already formatted | — |
+| `types` | Success: no issues found in 55 source files | — |
+| `test` | 609 passed, 31 skipped in 2.16s | — |
+| `test-full` | 624 passed, 16 skipped in 43.40s | TOTAL 5156   2025    61% |
+| `docs` | OK: 807 tracked Markdown file(s), links and docs index consistent | — |
+| `gnn` | {"gnn-version": "6.0.0", "models": 1, "pin-revision": "574a43ed25670d52e1e6c0a8418ab25cb2f47041", "pin-tag": "v6.0.0", "result": "verified", "source": "pinned-exemplar"} | — |
 
 ## Same command, coverage removed
 
@@ -59,5 +59,5 @@ back-to-back, which isolates the effect of taking `--cov=src` out of pytest's
 | `types` | `./.venv/bin/python -m mypy src` | inherits the caller's | `python -m mypy src` |
 | `test` | `./.venv/bin/python -m pytest tests/ -q` | sets `CI=true` | `CI=true python -m pytest tests/ -q` |
 | `test-full` | `./.venv/bin/python -m pytest tests/ -q --cov=src --cov-report=term-missing` | unsets `CI` | `python -m pytest tests/ -q` |
-| `docs` | `./.venv/bin/python ./scripts/check_docs_links.py` | inherits the caller's | — |
-| `gnn` | `/opt/homebrew/bin/uv run --no-project --with defusedxml --with psutil --with pyyaml --with 'generalized-notation-notation @ git+https://github.com/ActiveInferenceInstitute/Generalized_Notation_Notation.git@8f293d9ba810e6eda5c09842d9c7ed9ffa5f92c1' python ./scripts/gnn_conformance.py` | inherits the caller's | — |
+| `docs` | `./.venv/bin/python ./scripts/gate/check_docs.py` | inherits the caller's | — |
+| `gnn` | `/usr/bin/uv run --no-project --with defusedxml --with psutil --with pyyaml --with 'generalized-notation-notation @ git+https://github.com/ActiveInferenceInstitute/Generalized_Notation_Notation.git@574a43ed25670d52e1e6c0a8418ab25cb2f47041' python ./scripts/gnn_conformance.py` | inherits the caller's | — |
