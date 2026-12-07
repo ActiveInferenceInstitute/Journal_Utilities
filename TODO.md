@@ -81,14 +81,14 @@ Open after this pass:
       comment) moved with it. `docs/_generated/gate-arms.md` still records the
       `v5.0.3` measurement until `uv run python run.py gate report` is re-run on a
       networked host (its `test-full` and `gnn` arms need the network).
-- [ ] **`.git-blame-ignore-revs` still holds the placeholder** — the file says the
+- [x] **`.git-blame-ignore-revs` still holds the placeholder** (done: the file now lists `9cb2642687b5565d752762eb8e6c921b6c21608e` with its style-only review note; verified 2026-12-06) — the file says the
       formatting commit "has NOT landed yet"; it landed as `9cb2642`. Append that
       40-char SHA (confirm it is style-only first) and drop the placeholder text.
-- [ ] **`tests/AGENTS.md` carries a stale count** — "currently ~475 passing, 3
+- [x] **`tests/AGENTS.md` carries a stale count** (done: no count remains in `tests/AGENTS.md`; verified 2026-12-06) — "currently ~475 passing, 3
       API-gated skips, snapshot of 2026-08-02" contradicts `tests/README.md`'s
       no-counts policy and the measured 682 passed / 15 skipped. Replace it with a
       pointer to `docs/_generated/gate-arms.md`.
-- [ ] **`make format` does not cover `scripts/`** — the target runs
+- [x] **`make format` does not cover `scripts/`** (done: `make format` runs `ruff format src/ tests/ scripts/`; verified 2026-12-06) — the target runs
       `ruff format src/ tests/` while the `format` arm checks `src/ tests/ scripts/`, so
       a contributor can run `make format` and still fail the gate. Same class as MI12
       (`make lint`).
