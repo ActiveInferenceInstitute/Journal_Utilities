@@ -19,7 +19,15 @@ CLI tools over `src/journal_utilities/`. See [`README.md`](README.md) for usage.
 - `validate_journal.py` — run the combined read-only integrity gate before handoff.
 - `translate_subtitles_openrouter.py` — translate per-item caption SRTs into 11 languages via the hosted OpenRouter batched engine (idempotent, resumable).
 - `fetch_release_assets.sh` — restore the release-hosted `data/export/<format>/` snapshot,
-  checking each sha256 against the tracked `release-manifest.tsv`.
+  checking each sha256 against the tracked `release-manifest.tsv`; `corpus` mode restores
+  the `data/output` full-detail JSONs from `corpus-full-json-<date>`.
+- `stage_corpus_release.py` — publish new `data/output` full-detail JSONs to a dated
+  release: selects unlisted files, builds a deterministic bundle, writes the tracked
+  `release-manifest-<date>.tsv` + `release-inventory-<date>.tsv`.
+- `release_assets.py` — build/fetch/verify bundle releases (also the consumer command
+  for ActiveInferenceJournal raw layers).
+- `journal_raw_layers.py` — plan and validate the Journal's `raw-layers-<n>` release
+  manifests (`transcripts`, `captions`, `assets-csv`).
 
 ## Conventions
 - `PYTHONPATH=src` + the project venv. `timeout` is absent on macOS (use `gtimeout`/none).

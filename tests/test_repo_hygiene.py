@@ -77,3 +77,151 @@ def test_export_release_manifest_is_well_formed(fmt: str) -> None:
             data = local.read_bytes()
             if len(data) == int(size):
                 assert hashlib.sha256(data).hexdigest() == sha, path
+
+
+#: Aggregates that live beside the transcripts and stay tracked (006 decision B).
+OUTPUT_STATE_FILES = {
+    "data/output/channel_videos.json",
+    "data/output/download_manifest.json",
+}
+
+
+def test_output_full_json_is_release_hosted() -> None:
+    """Full-detail transcript JSONs live in corpus-full-json-<date> releases."""
+    tracked = _tracked_files_matching(["data/output"])
+    full = [
+        path
+        for path in tracked
+        if path.endswith(".json")
+        and not path.endswith(".simple.json")
+        and path not in OUTPUT_STATE_FILES
+    ]
+    assert full == [], (
+        "Full-detail transcript JSONs must not be tracked; publish them with "
+        f"scripts/stage_corpus_release.py (history is never rewritten): {full[:5]}"
+    )
+
+
+def test_output_corpus_manifests_are_well_formed() -> None:
+    """Every corpus release has a bundle manifest and a per-member inventory."""
+    import hashlib
+    import re
+
+    root = Path(__file__).resolve().parents[1]
+    manifests = sorted((root / "data" / "output").glob("release-manifest-*.tsv"))
+    inventories = sorted((root / "data" / "output").glob("release-inventory-*.tsv"))
+    assert manifests, "no data/output/release-manifest-*.tsv found"
+    assert len(manifests) == len(inventories)
+
+    for manifest_path in manifests:
+        lines = manifest_path.read_text(encoding="utf-8").splitlines()
+        assert lines[0].split("\t") == ["asset", "bytes", "sha256", "path"]
+        assets = [line.split("\t") for line in lines[1:] if line]
+        assert 0 < len(assets) < 1000, manifest_path  # GitHub's per-release asset cap
+        assert len({asset for asset, *_ in assets}) == len(assets)
+        for asset, size, sha, dest in assets:
+            assert re.fullmatch(r"[A-Za-z0-9._-]+\.tar\.gz", asset), asset
+            assert int(size) > 0 and re.fullmatch(r"[0-9a-f]{64}", sha), asset
+            assert dest == "data/output", dest
+
+    for inventory_path in inventories:
+        lines = inventory_path.read_text(encoding="utf-8").splitlines()
+        assert lines[0].split("\t") == ["asset", "bytes", "sha256", "path"]
+        rows = [line.split("\t") for line in lines[1:] if line]
+        manifest_path = inventory_path.with_name(
+            inventory_path.name.replace("release-inventory-", "release-manifest-")
+        )
+        assets = {
+            line.split("\t")[0]
+            for line in manifest_path.read_text(encoding="utf-8").splitlines()[1:]
+            if line
+        }
+        assert len({path for _, _, _, path in rows}) == len(rows)
+        per_asset: dict[str, int] = {}
+        for asset, size, sha, path in rows:
+            assert asset in assets, asset
+            assert path.startswith("data/output/") and path.count("/") >= 2, path
+            assert int(size) > 0 and re.fullmatch(r"[0-9a-f]{64}", sha), path
+            per_asset[asset] = per_asset.get(asset, 0) + 1
+            local = root / path
+            if local.exists() and local.stat().st_size == int(size):
+                digest = hashlib.sha256()
+                with local.open("rb") as handle:
+                    while chunk := handle.read(1024 * 1024):
+                        digest.update(chunk)
+                assert digest.hexdigest() == sha, path
+        assert all(count <= 1000 for count in per_asset.values()), per_asset
+
+
+#: Aggregates that live beside the transcripts and stay tracked (006 decision B).
+OUTPUT_STATE_FILES = {
+    "data/output/channel_videos.json",
+    "data/output/download_manifest.json",
+}
+
+
+def test_output_full_json_is_release_hosted() -> None:
+    """Full-detail transcript JSONs live in corpus-full-json-<date> releases."""
+    tracked = _tracked_files_matching(["data/output"])
+    full = [
+        path
+        for path in tracked
+        if path.endswith(".json")
+        and not path.endswith(".simple.json")
+        and path not in OUTPUT_STATE_FILES
+    ]
+    assert full == [], (
+        "Full-detail transcript JSONs must not be tracked; publish them with "
+        f"scripts/stage_corpus_release.py (history is never rewritten): {full[:5]}"
+    )
+
+
+def test_output_corpus_manifests_are_well_formed() -> None:
+    """Every corpus release has a bundle manifest and a per-member inventory."""
+    import hashlib
+    import re
+
+    root = Path(__file__).resolve().parents[1]
+    manifests = sorted((root / "data" / "output").glob("release-manifest-*.tsv"))
+    inventories = sorted((root / "data" / "output").glob("release-inventory-*.tsv"))
+    assert manifests, "no data/output/release-manifest-*.tsv found"
+    assert len(manifests) == len(inventories)
+
+    for manifest_path in manifests:
+        lines = manifest_path.read_text(encoding="utf-8").splitlines()
+        assert lines[0].split("\t") == ["asset", "bytes", "sha256", "path"]
+        assets = [line.split("\t") for line in lines[1:] if line]
+        assert 0 < len(assets) < 1000, manifest_path  # GitHub's per-release asset cap
+        assert len({asset for asset, *_ in assets}) == len(assets)
+        for asset, size, sha, dest in assets:
+            assert re.fullmatch(r"[A-Za-z0-9._-]+\.tar\.gz", asset), asset
+            assert int(size) > 0 and re.fullmatch(r"[0-9a-f]{64}", sha), asset
+            assert dest == "data/output", dest
+
+    for inventory_path in inventories:
+        lines = inventory_path.read_text(encoding="utf-8").splitlines()
+        assert lines[0].split("\t") == ["asset", "bytes", "sha256", "path"]
+        rows = [line.split("\t") for line in lines[1:] if line]
+        manifest_path = inventory_path.with_name(
+            inventory_path.name.replace("release-inventory-", "release-manifest-")
+        )
+        assets = {
+            line.split("\t")[0]
+            for line in manifest_path.read_text(encoding="utf-8").splitlines()[1:]
+            if line
+        }
+        assert len({path for _, _, _, path in rows}) == len(rows)
+        per_asset: dict[str, int] = {}
+        for asset, size, sha, path in rows:
+            assert asset in assets, asset
+            assert path.startswith("data/output/") and path.count("/") >= 2, path
+            assert int(size) > 0 and re.fullmatch(r"[0-9a-f]{64}", sha), path
+            per_asset[asset] = per_asset.get(asset, 0) + 1
+            local = root / path
+            if local.exists() and local.stat().st_size == int(size):
+                digest = hashlib.sha256()
+                with local.open("rb") as handle:
+                    while chunk := handle.read(1024 * 1024):
+                        digest.update(chunk)
+                assert digest.hexdigest() == sha, path
+        assert all(count <= 1000 for count in per_asset.values()), per_asset

@@ -26,6 +26,7 @@ from it.
 - [`data.md`](reference/data.md) — data layout, manifests, SurrealDB store
 - [`rag.md`](operations/rag.md) — Cohere extraction into the SurrealDB graph
 - [`export.md`](pipeline/export.md) — plaintext/PDF/Markdown/JSON/HTML export
+- [`release-assets.md`](pipeline/release-assets.md) — release-hosted corpora: deterministic bundles, manifests, fetch/publish
 - [`render.md`](pipeline/render.md) — Markdown/HTML rendering and course scaffolding
 - [`site.md`](operations/site.md) — static GitHub Pages bundle, URL contract, sitemap
 - [`web_interface.md`](operations/web_interface.md) — FastAPI SPA for the library
