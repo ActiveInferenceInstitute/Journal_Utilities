@@ -23,7 +23,8 @@ Journal v2 maintenance    enrich_metadata.py -> repair_split_transcripts.py
 Publication surfaces      build_pages_site.py (journal -> static GitHub Pages bundle)
 Translation               translate_subtitles_openrouter.py (docs/pipeline/translation.md)
 Curriculum                scaffold_youtube_courses.py
-Release-hosted snapshots  fetch_release_assets.sh (data/export/<format>/ from GitHub releases)
+Release-hosted snapshots  fetch_release_assets.sh (data/export/<format>/ and data/output corpus from GitHub releases)
+                          stage_corpus_release.py -> release_assets.py -> journal_raw_layers.py
 ```
 
 The canonical maintenance chain is documented in `docs/reference/JOURNAL_SCHEMA.md`; the
@@ -356,3 +357,58 @@ Restores the `data/export/<format>/` snapshot from GitHub releases `export-<form
 using the tracked `release-manifest.tsv` in each folder (asset, bytes, sha256, path).
 It skips files already present with the right digest and refuses a download whose
 SHA-256 differs. `uv run python run.py export` regenerates the same tree from `data/output`.
+
+```bash
+scripts/fetch_release_assets.sh corpus        # every full-detail transcript corpus bundle
+scripts/fetch_release_assets.sh corpus 2024   # only paths matching a grep -E pattern
+```
+
+The `corpus` mode reads every `data/output/release-manifest-<date>.tsv`, downloads the
+bundle from `corpus-full-json-<date>`, checks the bundle digest against the manifest and
+every member digest against `release-inventory-<date>.tsv`, then restores the files.
+Files already present with the right digest are skipped. See
+[`docs/pipeline/release-assets.md`](../docs/pipeline/release-assets.md).
+
+## `stage_corpus_release.py`
+
+```bash
+python scripts/stage_corpus_release.py --date 2026-12-15
+python scripts/stage_corpus_release.py --date 2026-12-15 --dry-run
+```
+
+After a transcription batch, selects full-detail `data/output` JSONs that are not in any
+`release-inventory-*.tsv`, builds a deterministic bundle (≤1,000 members per part), and
+writes `data/output/release-manifest-<date>.tsv` plus
+`data/output/release-inventory-<date>.tsv`. Commit the two TSVs in a PR and add a row to
+`agents/release-requests.tsv`; the supervisor uploads and verifies. `--scope all`
+rebuilds a complete snapshot.
+
+## `release_assets.py`
+
+```bash
+python scripts/release_assets.py verify --root . --inventory data/output/release-inventory-2026-12.tsv
+python scripts/release_assets.py fetch --root . \
+  --manifest data/output/release-manifest-2026-12.tsv \
+  --inventory data/output/release-inventory-2026-12.tsv \
+  --tag corpus-full-json-2026-12 \
+  --release-base https://github.com/ActiveInferenceInstitute/Journal_Utilities/releases/download
+```
+
+Shared bundle/manifest CLI: `bundle`, `verify`, and `fetch` (download → verify → extract,
+with a path pattern for partial restores). The same command restores ActiveInferenceJournal
+raw layers when `--root`, its `release-manifest-<tag>.tsv`, and its `raw-layers-<tag>.tsv`
+are passed.
+
+## `journal_raw_layers.py`
+
+```bash
+python scripts/journal_raw_layers.py plan \
+  --journal ../ActiveInferenceJournal --tag raw-layers-1 --apply
+python scripts/journal_raw_layers.py validate \
+  --journal ../ActiveInferenceJournal --tag raw-layers-1
+```
+
+Stages the Journal's generator-owned raw layers (`transcript.json` over 1 MiB,
+`captions/**/*.srt`, `assets/csv/**/*.csv`) into per-layer bundles and writes the layer →
+asset manifest plus bundle digests. `validate` checks a fetched checkout and prints the
+fetch command for missing or mismatched files.

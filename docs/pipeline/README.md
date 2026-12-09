@@ -6,6 +6,7 @@ The media pipeline prepares transcript and caption data from public Institute vi
 - [Transcription](transcription.md)
 - [Caption synchronisation](youtube-captions.md)
 - [Export formats](export.md)
+- [Release-hosted corpora](release-assets.md)
 - [Weekly ingestion](m3-ingest.md)
 - [Transcript rendering](render.md)
 - [Translation](translation.md)
