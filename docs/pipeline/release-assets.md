@@ -90,7 +90,7 @@ Layers are `transcripts` (`**/transcript.json` over 1 MiB), `captions`
    python scripts/stage_corpus_release.py --date 2026-12-15
    ```
 
-   This selects full-detail JSONs not already listed by any inventory, writes
+   This selects full-detail JSONs that are new or whose digest differs from every existing inventory, writes
    `release-manifest-2026-12-15.tsv` and `release-inventory-2026-12-15.tsv`, and
    builds a deterministic bundle under `data/output/release-staging/`. Use
    `--scope all` to rebuild a full snapshot and `--dry-run` to inspect the selection.

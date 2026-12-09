@@ -3,8 +3,8 @@
 
 After the 2026-12 snapshot (``corpus-full-json-2026-12``), the pipelines keep
 writing ``data/output/**.json``.  Those files are gitignored, so this script is
-the publishing step: it selects full-detail transcript JSONs that are not yet
-listed in any ``release-inventory-*.tsv``, bundles them deterministically, and
+the publishing step: it selects full-detail transcript JSONs that are new or
+changed relative to every ``release-inventory-*.tsv``, bundles them deterministically, and
 writes the tracked manifests for a new dated release.
 
 ``data/output/release-manifest-<date>.tsv`` (bundle digests) and
@@ -100,11 +100,12 @@ def full_json_paths(root: Path) -> list[Path]:
     return sorted(paths)
 
 
-def listed_paths(root: Path) -> set[str]:
-    """Paths already named by any ``release-inventory-*.tsv``."""
-    listed: set[str] = set()
+def listed_digests(root: Path) -> dict[str, str]:
+    """Newest recorded digest for every path in any ``release-inventory-*.tsv``."""
+    listed: dict[str, str] = {}
     for inventory in sorted((root / OUTPUT_ROOT).glob("release-inventory-*.tsv")):
-        listed.update(row.path for row in read_manifest(inventory))
+        for row in read_manifest(inventory):
+            listed[row.path] = row.sha256
     return listed
 
 
@@ -132,9 +133,11 @@ def plan_corpus(
     tag = f"corpus-full-json-{date}"
     candidates = full_json_paths(root)
     if scope == "new":
-        already = listed_paths(root)
+        already = listed_digests(root)
         candidates = [
-            path for path in candidates if path.relative_to(root).as_posix() not in already
+            path
+            for path in candidates
+            if already.get(path.relative_to(root).as_posix()) != sha256_file(path)
         ]
     if not candidates:
         return CorpusPlan(tag=tag, rows=[])

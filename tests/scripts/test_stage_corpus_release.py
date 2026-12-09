@@ -135,3 +135,15 @@ def test_dry_run_does_not_write_manifests(tmp_path: Path) -> None:
 def test_bad_date_is_rejected(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="YYYY-MM"):
         plan_corpus(tmp_path, date="December", scope="all")
+
+
+def test_new_scope_includes_a_changed_file(tmp_path: Path) -> None:
+    output = _output(tmp_path)
+    target = _write(output / "abcdefghijk.json", '{"v": 1}\n')
+    original = plan_corpus(tmp_path, date="2026-12", scope="all").rows[0].sha256
+
+    target.write_text('{"v": 2}\n', encoding="utf-8")
+    follow_up = plan_corpus(tmp_path, date="2026-12-15", scope="new")
+
+    assert [row.path for row in follow_up.rows] == ["data/output/abcdefghijk.json"]
+    assert follow_up.rows[0].sha256 != original
