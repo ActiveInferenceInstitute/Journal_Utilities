@@ -28,6 +28,30 @@ The generated journal boundary is maintained by the scripts in `scripts/`. Use
 read-only `validate_journal.py` gate. The sibling checkout and channel manifest
 must be passed explicitly when operating outside the default layout.
 
+### Release-hosted generated corpora
+
+Generated data is never committed when it is large and reproducible. The
+2026-12-09 decision (issue 006, option B) keeps `data/output/*.simple.json`,
+`*.simple.txt`, legacy `.vtt`, and the small state files tracked, and moves the
+full-detail transcript JSONs to GitHub releases `corpus-full-json-<date>`. The
+2026-12 snapshot is the first release; the manifests carry exact counts and digests.
+
+- Never `git add` a full-detail JSON (`<id>.json`, `youtube_<id>.json`,
+  `transcripts/<id>.json`) or a Journal raw layer (`transcript.json` over 1 MiB,
+  `captions/**/*.srt`, `assets/csv/**/*.csv`). History is never rewritten.
+- A release has two tracked TSVs: `release-manifest-<date>.tsv` (bundle digest
+  and destination) and `release-inventory-<date>.tsv` (per-member digests).
+- After a transcription batch: `python scripts/stage_corpus_release.py --date
+  <date>`, commit the manifests, add a row to `agents/release-requests.tsv`, and
+  let the supervisor upload/verify. Never upload from a dirty tree.
+- Restore with `scripts/fetch_release_assets.sh corpus`; it verifies the bundle
+  and every member digest. Readers that need a missing release-listed file must
+  name that command instead of raising a bare `FileNotFoundError`.
+- Journal raw layers use the same contract with a layer manifest
+  (`scripts/journal_raw_layers.py plan|validate`). The full contract, consumer
+  commands for ActiveInferenceJournal/008-010, and the publishing runbook are in
+  [`docs/pipeline/release-assets.md`](docs/pipeline/release-assets.md).
+
 ## 2. Agent Guidelines
 
 ### General Rules

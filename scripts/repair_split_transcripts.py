@@ -22,6 +22,8 @@ import json
 import sys
 from pathlib import Path
 
+from journal_utilities.release_assets import missing_release_inputs
+
 SRC_PREFIX = Path("data/video/activeinferenceinstitute")
 
 
@@ -78,6 +80,18 @@ def repair_item(item_dir: Path, utilities: Path, check: bool = False) -> bool:
     return stale
 
 
+def _session_output_paths(journal: Path) -> list[str]:
+    """Repository-relative split outputs the journal's sessions refer to."""
+    paths: set[str] = set()
+    for metadata_path in sorted((journal / SRC_PREFIX).rglob("metadata.json")):
+        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+        for session in metadata.get("sessions", []):
+            name = session.get("session_name")
+            if name:
+                paths.add(f"data/output/{name}.json")
+    return sorted(paths)
+
+
 def repair_journal(journal: Path, utilities: Path, check: bool = False) -> bool:
     """Repair every v2 item with complete split-file sources."""
     stale = False
@@ -99,6 +113,19 @@ def main() -> int:
     if not (journal / SRC_PREFIX).is_dir():
         print(f"journal source root not found: {journal / SRC_PREFIX}", file=sys.stderr)
         return 1
+    missing = missing_release_inputs(utilities, _session_output_paths(journal))
+    if missing:
+        print(
+            f"{len(missing)} release-hosted transcript JSON(s) are missing; "
+            "the split-session repair needs them.",
+            file=sys.stderr,
+        )
+        for row in missing[:10]:
+            print(f"  {row.path}", file=sys.stderr)
+        if len(missing) > 10:
+            print(f"  ... and {len(missing) - 10} more", file=sys.stderr)
+        print("fetch them with: scripts/fetch_release_assets.sh corpus", file=sys.stderr)
+        return 2
     return int(repair_journal(journal, utilities, args.check) and args.check)
 
 

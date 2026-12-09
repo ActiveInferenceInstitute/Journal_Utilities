@@ -123,6 +123,14 @@ python_files = ["test_*.py"]
 # pytest run still names each test.
 addopts = "-v"
 
+[tool.coverage.report]
+# Issue 004: the #81 receipt (fd43a06) measured TOTAL 5156 statements, 2025
+# missed = 61%; the #49 receipt (2006d45) was 78%. The floor is measured - 2 so
+# the next slide fails the `test-full` arm instead of landing silently. Restore
+# the regressed modules first, then raise this to >=75 (issue 004 steps 1-3).
+# pytest-cov reads this from [tool.coverage.report] and exits nonzero below it.
+fail_under = 59
+
 [tool.mypy]
 python_version = "3.12"
 strict = true

@@ -14,6 +14,7 @@ module- and workflow-level guides.
 | [`data.md`](reference/data.md) | Data layout, manifests, and the SurrealDB store. |
 | [`rag.md`](operations/rag.md) | Entity/relationship extraction (Cohere → SurrealDB graph). |
 | [`export.md`](pipeline/export.md) | Multi-format transcript export (plaintext/PDF/MD/JSON/HTML). |
+| [`release-assets.md`](pipeline/release-assets.md) | Release-hosted generated corpora: bundles, manifests, fetch/publish. |
 | [`render.md`](pipeline/render.md) | Markdown/HTML rendering, course scaffolding. |
 | [`site.md`](operations/site.md) | Static GitHub Pages bundle, URL contract, sitemap. |
 | [`web_interface.md`](operations/web_interface.md) | FastAPI SPA for browsing the library. |
