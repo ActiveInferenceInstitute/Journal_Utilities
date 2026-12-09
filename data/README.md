@@ -10,6 +10,8 @@ data/
 │   └── livestream_fulldata_table.json  # Coda API export
 ├── output/        # Processed transcripts
 │   └── <video_id>/                     # Per-video artifacts (see below)
+├── export/        # run.py export output, one folder per format (gitignored;
+│                  # snapshot in GitHub releases export-<format>, see below)
 └── database/      # SurrealDB RocksDB storage — created on first `make db-start`,
                    # NOT committed to git
 ```
@@ -37,6 +39,14 @@ Source data from Coda API. Fetched with:
 ```bash
 make fetch-coda
 ```
+
+### `export/`
+
+`run.py export` writes `plaintext/`, `pdf/`, `markdown/`, `json/` and `html/` here. The
+folder is gitignored; the previously tracked snapshot (688 files per format, about 240 MB)
+lives in GitHub releases `export-<format>`. Each `<format>/release-manifest.tsv` (asset, bytes,
+sha256, path) is tracked, and `scripts/fetch_release_assets.sh` restores the files with their
+digests checked.
 
 ### `output/`
 
