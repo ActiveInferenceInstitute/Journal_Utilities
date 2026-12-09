@@ -18,6 +18,8 @@ CLI tools over `src/journal_utilities/`. See [`README.md`](README.md) for usage.
   `--check` is read-only.
 - `validate_journal.py` — run the combined read-only integrity gate before handoff.
 - `translate_subtitles_openrouter.py` — translate per-item caption SRTs into 11 languages via the hosted OpenRouter batched engine (idempotent, resumable).
+- `fetch_release_assets.sh` — restore the release-hosted `data/export/<format>/` snapshot,
+  checking each sha256 against the tracked `release-manifest.tsv`.
 
 ## Conventions
 - `PYTHONPATH=src` + the project venv. `timeout` is absent on macOS (use `gtimeout`/none).
