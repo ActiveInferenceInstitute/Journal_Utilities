@@ -43,3 +43,37 @@ def test_no_tracked_generated_artifacts(pattern: str) -> None:
         f"Generated artifacts matching {pattern!r} are tracked in git; "
         f"untrack with 'git rm --cached' (history must not be rewritten): {matches}"
     )
+
+
+EXPORT_FORMATS = {"html", "json", "markdown", "pdf", "plaintext"}
+
+
+def test_export_tree_is_release_hosted_except_its_manifests() -> None:
+    """data/export/ is regenerable; its snapshot lives in GitHub releases export-<format>."""
+    tracked = _tracked_files_matching(["data/export"])
+    assert sorted(tracked) == sorted(
+        f"data/export/{fmt}/release-manifest.tsv" for fmt in EXPORT_FORMATS
+    )
+
+
+@pytest.mark.parametrize("fmt", sorted(EXPORT_FORMATS))
+def test_export_release_manifest_is_well_formed(fmt: str) -> None:
+    import hashlib
+    import re
+
+    root = Path(__file__).resolve().parents[1]
+    lines = (root / "data" / "export" / fmt / "release-manifest.tsv").read_text().splitlines()
+    assert lines[0].split("\t") == ["asset", "bytes", "sha256", "path"]
+    rows = [line.split("\t") for line in lines[1:]]
+    assert 0 < len(rows) < 1000  # one GitHub release holds at most 1000 assets
+    assert len({asset for asset, *_ in rows}) == len(rows)
+    for asset, size, sha, path in rows:
+        assert re.fullmatch(r"[A-Za-z0-9._-]+", asset), asset
+        assert asset == f"{fmt}-{path.rsplit('/', 1)[-1]}", asset
+        assert path.startswith(f"data/export/{fmt}/") and path.count("/") == 3, path
+        assert int(size) > 0 and re.fullmatch(r"[0-9a-f]{64}", sha), asset
+        local = root / path
+        if local.exists():  # restored by scripts/fetch_release_assets.sh or run.py export
+            data = local.read_bytes()
+            if len(data) == int(size):
+                assert hashlib.sha256(data).hexdigest() == sha, path

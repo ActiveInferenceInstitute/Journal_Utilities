@@ -23,6 +23,7 @@ Journal v2 maintenance    enrich_metadata.py -> repair_split_transcripts.py
 Publication surfaces      build_pages_site.py (journal -> static GitHub Pages bundle)
 Translation               translate_subtitles_openrouter.py (docs/pipeline/translation.md)
 Curriculum                scaffold_youtube_courses.py
+Release-hosted snapshots  fetch_release_assets.sh (data/export/<format>/ from GitHub releases)
 ```
 
 The canonical maintenance chain is documented in `docs/reference/JOURNAL_SCHEMA.md`; the
@@ -343,3 +344,15 @@ metadata. Uses repo-relative paths automatically.
 Convert a timestamp-free plain-text transcript
 (`data/output/transcripts/<id>.txt`) into pseudo-timed ~30-second segments
 (~80 words each) so downstream diarization/segment tooling has a uniform input.
+
+## `fetch_release_assets.sh`
+
+```bash
+scripts/fetch_release_assets.sh          # every export format (about 240 MB)
+scripts/fetch_release_assets.sh /pdf/    # only paths matching a grep -E pattern
+```
+
+Restores the `data/export/<format>/` snapshot from GitHub releases `export-<format>`
+using the tracked `release-manifest.tsv` in each folder (asset, bytes, sha256, path).
+It skips files already present with the right digest and refuses a download whose
+SHA-256 differs. `uv run python run.py export` regenerates the same tree from `data/output`.
