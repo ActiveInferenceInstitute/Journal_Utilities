@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from journal_utilities.release_assets import read_manifest, verify_rows
 from scripts.journal_raw_layers import plan_journal, validate_journal
+
+from journal_utilities.release_assets import read_manifest, verify_rows
 
 
 def _journal(tmp_path: Path) -> Path:
@@ -56,9 +57,7 @@ def test_validate_reports_missing_and_mismatched_files_with_a_fetch_hint(tmp_pat
     report = validate_journal(journal, tag="raw-layers-1")
 
     assert not report.ok
-    assert [row.path for row in report.missing] == [
-        "data/video/source/Item_001/captions/en.srt"
-    ]
+    assert [row.path for row in report.missing] == ["data/video/source/Item_001/captions/en.srt"]
     assert [row.path for row, _ in report.mismatched] == [
         "data/video/source/Item_001/transcript.json"
     ]

@@ -312,9 +312,7 @@ def verify_rows(root: Path, rows: Sequence[ManifestRow]) -> VerificationReport:
             report.missing.append(row)
             continue
         if path.stat().st_size != row.size:
-            report.mismatched.append(
-                (row, f"size {path.stat().st_size}, expected {row.size}")
-            )
+            report.mismatched.append((row, f"size {path.stat().st_size}, expected {row.size}"))
             continue
         digest = sha256_file(path)
         if digest != row.sha256:
@@ -403,9 +401,7 @@ def fetch_release(
             digest = sha256_file(cached)
             if digest != asset_row.sha256:
                 cached.unlink(missing_ok=True)
-                raise ValueError(
-                    f"{asset_row.asset}: sha256 {digest}, expected {asset_row.sha256}"
-                )
+                raise ValueError(f"{asset_row.asset}: sha256 {digest}, expected {asset_row.sha256}")
         extract_bundle(
             cached,
             root,
