@@ -5,13 +5,13 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-
-from journal_utilities.release_assets import extract_bundle, read_manifest, verify_rows
 from scripts.stage_corpus_release import (
     full_json_paths,
     is_full_json,
     plan_corpus,
 )
+
+from journal_utilities.release_assets import extract_bundle, read_manifest, verify_rows
 
 
 def _output(root: Path) -> Path:
