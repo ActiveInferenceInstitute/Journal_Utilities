@@ -299,12 +299,14 @@ def test_load_channel_ids_accepts_manifest_and_worklist(tmp_path: Path) -> None:
     assert load_channel_ids(broken) == set()
 
 
-def test_load_manifest_ids_ignores_simple_files(journal: Path) -> None:
+def test_load_manifest_ids_counts_simple_companions(journal: Path) -> None:
+    """Full <id>.json files live in releases; the tracked .simple.json still counts."""
     out = journal / "data" / "output"
     (out / "aaaaaaaaaaa.json").write_text("{}", encoding="utf-8")
     (out / "aaaaaaaaaaa.simple.json").write_text("{}", encoding="utf-8")
     (out / "bbbbbbbbbbb.simple.json").write_text("{}", encoding="utf-8")
-    assert load_manifest_ids(out) == {"aaaaaaaaaaa"}
+    (out / "notavideo.simple.json").write_text("{}", encoding="utf-8")
+    assert load_manifest_ids(out) == {"aaaaaaaaaaa", "bbbbbbbbbbb"}
     assert load_manifest_ids(journal / "missing-dir") == set()
 
 

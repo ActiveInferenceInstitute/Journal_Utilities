@@ -104,7 +104,9 @@ def main(argv: list[str] | None = None) -> int:
 
     bundle = subparsers.add_parser("bundle", help="build a deterministic tarball")
     bundle.add_argument("--root", type=Path, required=True)
-    bundle.add_argument("--dest-root", required=True, help="repository directory the bundle unpacks into")
+    bundle.add_argument(
+        "--dest-root", required=True, help="repository directory the bundle unpacks into"
+    )
     bundle.add_argument("--inventory", type=Path, required=True)
     bundle.add_argument("--asset", help="release asset name (default: keep inventory names)")
     bundle.add_argument("--output", type=Path, required=True)
@@ -124,7 +126,9 @@ def main(argv: list[str] | None = None) -> int:
     fetch.add_argument("--release-base", required=True)
     fetch.add_argument("--cache-dir", type=Path)
     fetch.add_argument("--pattern", help="only restore paths matching this regular expression")
-    fetch.add_argument("--keep", action="store_true", help="keep the downloaded bundle in the cache")
+    fetch.add_argument(
+        "--keep", action="store_true", help="keep the downloaded bundle in the cache"
+    )
     fetch.set_defaults(handler=_fetch)
 
     args = parser.parse_args(argv)

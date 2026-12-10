@@ -8,7 +8,8 @@ Compares three video-id sets and reports every gap:
   :mod:`journal_utilities.ingest.enumerate`); if neither is given, the
   module can enumerate live via the Data API when ``YOUTUBE_API_KEY`` is set.
 - **manifest** — the per-video download manifest files under
-  ``data/output/`` (``<video_id>.json`` / ``<video_id>.simple.json``).
+  ``data/output/`` (``<video_id>.json`` / ``<video_id>.simple.json``; the full
+  ``.json`` files are restored from releases by ``scripts/fetch_release_assets.sh``).
 - **index** — video ids referenced by the journal ``INDEX.json``.
 
 No Data API calls are made unless a live enumeration is explicitly requested,
@@ -186,19 +187,21 @@ def _is_video_id(value: str) -> bool:
 def load_manifest_ids(data_dir: Path) -> set[str]:
     """Collect video ids from per-video download manifests in ``data_dir``.
 
-    A video counts as present when ``<id>.json`` exists (the downloader's
-    full-metadata artifact); ``.simple.json`` companions are ignored because
-    they always accompany the full file, and files whose stem is not shaped
-    like a video id are skipped.
+    A video counts as present when ``<id>.json`` (the downloader's
+    full-metadata artifact) or its tracked ``<id>.simple.json`` companion
+    exists: the full files left git for the ``corpus-full-json-<date>``
+    releases and are only present after ``scripts/fetch_release_assets.sh``.
+    Files whose stem is not shaped like a video id are skipped.
     """
     root = Path(data_dir)
     if not root.is_dir():
         return set()
-    return {
-        path.name[: -len(".json")]
-        for path in root.glob("*.json")
-        if not path.name.endswith(".simple.json") and _is_video_id(path.name[: -len(".json")])
-    }
+    ids = set()
+    for path in root.glob("*.json"):
+        stem = path.name.removesuffix(".json").removesuffix(".simple")
+        if _is_video_id(stem):
+            ids.add(stem)
+    return ids
 
 
 def build_reconciliation(

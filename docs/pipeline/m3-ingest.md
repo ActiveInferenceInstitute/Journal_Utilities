@@ -181,7 +181,9 @@ Notes for the workflow author:
   mirrors, e.g. per-talk uploads also listed under `Other/`) are annotated
   and exempt. `load_manifest_ids` only counts stems shaped like a YouTube id
   (11 chars, `[A-Za-z0-9_-]`), so `channel_videos.json` and other config files
-  in `data/output/` are not mistaken for videos.
+  in `data/output/` are not mistaken for videos. A video counts when its
+  `<id>.json` or its tracked `<id>.simple.json` exists, so the report works
+  without the full-detail corpus (release `corpus-full-json-2026-12`).
 - Known upstream quirk (pre-existing, not this module):
   `journal_utilities.youtube.categorizer`'s YOUTUBE_TITLE `textbookgroup`
   pattern routes "ActInf Textbook Group ~ Cohort N ~ Session M" titles into

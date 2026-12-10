@@ -93,9 +93,7 @@ def full_json_paths(root: Path) -> list[Path]:
     if not output.is_dir():
         return []
     paths = [
-        path
-        for path in output.rglob("*.json")
-        if is_full_json(path.relative_to(root).as_posix())
+        path for path in output.rglob("*.json") if is_full_json(path.relative_to(root).as_posix())
     ]
     return sorted(paths)
 
@@ -155,9 +153,7 @@ def plan_corpus(
     assigned: list[ManifestRow] = []
     for index, part in enumerate(parts, start=1):
         asset = f"{tag}.tar.gz" if len(parts) == 1 else f"{tag}-part{index}.tar.gz"
-        assigned.extend(
-            ManifestRow(asset, row.size, row.sha256, row.path) for row in part
-        )
+        assigned.extend(ManifestRow(asset, row.size, row.sha256, row.path) for row in part)
 
     plan = CorpusPlan(tag=tag, rows=assigned)
     if not write:
@@ -165,7 +161,7 @@ def plan_corpus(
 
     destination = staging_dir or (root / OUTPUT_ROOT / "release-staging" / tag)
     destination.mkdir(parents=True, exist_ok=True)
-    for index, part in enumerate(_split(assigned, max_members), start=1):
+    for part in _split(assigned, max_members):
         asset_row = build_bundle(
             root,
             part,

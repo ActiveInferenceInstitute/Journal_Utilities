@@ -55,9 +55,9 @@ def test_bundle_is_deterministic_and_round_trips(tmp_path: Path) -> None:
     assert first.path == "data/output"
 
     restore = tmp_path / "restore"
-    assert extract_bundle(
-        tmp_path / "one.tar.gz", restore, rows, dest_root="data/output"
-    ) == len(rows)
+    assert extract_bundle(tmp_path / "one.tar.gz", restore, rows, dest_root="data/output") == len(
+        rows
+    )
     assert (restore / "data/output/a.json").read_text(encoding="utf-8") == '{"a": 1}\n'
     assert verify_rows(restore, rows).ok
 
