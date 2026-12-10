@@ -13,8 +13,8 @@ flatters `types` and `gnn` relative to their first run after a change.
 | Host | `Linux-7.3.6-11-omarchy-x86_64-with-glibc2.44` |
 | Python | `3.12.16` |
 | uv | `uv 0.13.12 (093e301bd 2026-12-01 x86_64-unknown-linux-gnu)` |
-| Commit | `00e133c` |
-| Measured | 2026-12-07T17:59:38Z |
+| Commit | `bd7a986` |
+| Measured | 2026-12-10T03:44:08Z |
 
 ## Before and after
 
@@ -25,23 +25,23 @@ exist, so no honest comparison is possible.
 | Arm | Before (s) | After (s) | Δ (s) | After result |
 | --- | --- | --- | --- | --- |
 | `lint` | 0.33 | 0.04 | -0.29 | pass: All checks passed! |
-| `format` | 0.06 | 0.04 | -0.02 | pass: 150 files already formatted |
-| `types` | 12.91 | 0.26 | -12.65 | pass: Success: no issues found in 55 source files |
-| `test` | 42.67 | 2.64 | -40.03 | pass: 609 passed, 31 skipped in 2.16s |
-| `test-full` | 104.21 | 44.07 | -60.14 | pass: 624 passed, 16 skipped in 43.40s |
-| `docs` | — | 2.40 | — | pass: OK: 807 tracked Markdown file(s), links and docs index consistent |
-| `gnn` | — | 3.98 | — | pass: {"gnn-version": "6.0.0", "models": 1, "pin-revision": "574a43ed25670d52e1e6c0a8418ab25cb2f47041", "pin-tag": "v6.0.0", "result": "verified", "source": "pinned-exemplar"} |
+| `format` | 0.06 | 0.04 | -0.02 | pass: 158 files already formatted |
+| `types` | 12.91 | 0.25 | -12.66 | pass: Success: no issues found in 56 source files |
+| `test` | 42.67 | 3.07 | -39.60 | pass: 652 passed, 31 skipped in 2.60s |
+| `test-full` | 104.21 | 44.58 | -59.63 | pass: 667 passed, 16 skipped in 43.81s |
+| `docs` | — | 0.46 | — | pass: OK: 120 tracked Markdown file(s), links and docs index consistent |
+| `gnn` | — | 3.91 | — | pass: {"gnn-version": "6.0.0", "models": 1, "pin-revision": "574a43ed25670d52e1e6c0a8418ab25cb2f47041", "pin-tag": "v6.0.0", "result": "verified", "source": "pinned-exemplar"} |
 
 ## Test evidence
 
 | Arm | Result | Coverage |
 | --- | --- | --- |
 | `lint` | All checks passed! | — |
-| `format` | 150 files already formatted | — |
-| `types` | Success: no issues found in 55 source files | — |
-| `test` | 609 passed, 31 skipped in 2.16s | — |
-| `test-full` | 624 passed, 16 skipped in 43.40s | TOTAL 5156   2025    61% |
-| `docs` | OK: 807 tracked Markdown file(s), links and docs index consistent | — |
+| `format` | 158 files already formatted | — |
+| `types` | Success: no issues found in 56 source files | — |
+| `test` | 652 passed, 31 skipped in 2.60s | — |
+| `test-full` | 667 passed, 16 skipped in 43.81s | TOTAL 5440   2075    62% |
+| `docs` | OK: 120 tracked Markdown file(s), links and docs index consistent | — |
 | `gnn` | {"gnn-version": "6.0.0", "models": 1, "pin-revision": "574a43ed25670d52e1e6c0a8418ab25cb2f47041", "pin-tag": "v6.0.0", "result": "verified", "source": "pinned-exemplar"} | — |
 
 ## Same command, coverage removed

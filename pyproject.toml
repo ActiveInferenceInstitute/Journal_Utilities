@@ -125,9 +125,12 @@ addopts = "-v"
 
 [tool.coverage.report]
 # Issue 004: the #81 receipt (fd43a06) measured TOTAL 5156 statements, 2025
-# missed = 61%; the #49 receipt (2006d45) was 78%. The floor is measured - 2 so
-# the next slide fails the `test-full` arm instead of landing silently. Restore
-# the regressed modules first, then raise this to >=75 (issue 004 steps 1-3).
+# missed = 61%; the #49 receipt (2006d45) was 78%. That gap is the environment,
+# not the code: with the default `uv sync` (no optional extras) 2006d45 itself
+# measures 59.0% and 47b0955 61.8%, because the interface/, rag/, data/ and
+# transcribe/transcribe.py tests skip without fastapi, surrealdb, cohere, etc.
+# (1,308 statements uncovered). The floor is the default-sync figure - 2, so a
+# real slide fails the `test-full` arm; a host with every extra scores higher.
 # pytest-cov reads this from [tool.coverage.report] and exits nonzero below it.
 fail_under = 59
 
