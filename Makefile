@@ -1,4 +1,4 @@
-.PHONY: help install install-dev clean test lint format db-start transcribe fetch-coda import-sessions fetch-metadata copy-to-journal extract-entities enumerate-channel download-transcripts download-audio download-video download-all journal-enrich journal-enrich-apply journal-index journal-repair journal-check
+.PHONY: yt-purge help install install-dev clean test lint format db-start transcribe fetch-coda import-sessions fetch-metadata copy-to-journal extract-entities enumerate-channel download-transcripts download-audio download-video download-all journal-enrich journal-enrich-apply journal-index journal-repair journal-check
 
 JOURNAL_DIR ?= ../ActiveInferenceJournal
 MANIFEST ?= data/output/channel_videos.json
@@ -152,3 +152,6 @@ journal-check:
 
 yt-dryrun:
 	uv run --extra youtube python scripts/sync_youtube_metadata.py --dry-run $(if $(VIDEO),--video-id $(VIDEO),)
+
+yt-purge:
+	uv run python scripts/purge_api_cache.py $(if $(APPLY),--apply,)

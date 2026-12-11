@@ -1,6 +1,6 @@
 # Privacy Policy
 
-_Last updated: 2026-09-24. Applies to Journal Utilities (`github.com/ActiveInferenceInstitute/Journal_Utilities`) and every artifact it produces for the [Active Inference Journal](https://github.com/ActiveInferenceInstitute/ActiveInferenceJournal) — the transcript corpus, the static Pages site, and the YouTube metadata/captions write-back (channel `@ActiveInference`)._
+_Last updated: 2026-12-11. Applies to Journal Utilities (`github.com/ActiveInferenceInstitute/Journal_Utilities`) and every artifact it produces for the [Active Inference Journal](https://github.com/ActiveInferenceInstitute/ActiveInferenceJournal) — the transcript corpus, the static Pages site, and the YouTube metadata/captions write-back (channel `@ActiveInference`)._
 
 ## The short version
 
@@ -50,6 +50,11 @@ for local use; it has no public endpoint.
 - Machine-local working files (`data/output/*.json`, `yt_backup/`, logs) are
 reproducible intermediate state and are never published; they can be deleted at
 any time without harming the journal.
+- Data read from the YouTube API and kept locally (pre-update snapshots, audit
+reports, cached view counts) is refreshed or deleted within 30 days, as the
+[Developer Policies](https://developers.google.com/youtube/terms/developer-policies)
+(III.E.4) require. Cached view counts expire per entry; `make yt-purge APPLY=1`
+(`scripts/purge_api_cache.py`) deletes older snapshots and reports.
 
 ## Changes
 
