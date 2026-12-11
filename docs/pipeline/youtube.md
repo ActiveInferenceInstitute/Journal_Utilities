@@ -102,7 +102,11 @@ an unchanged live snippet for each proposed write. It preserves the title,
 tags, category, and metadata language. A private snapshot is written before
 each update and the live result is read back. Reruns skip descriptions
 already at the reviewed state. Store API snapshots locally and refresh or
-purge them within 30 days. See the
+purge them within 30 days: `make yt-purge` lists snapshots, audit reports and
+cached view counts past the limit, and `make yt-purge APPLY=1` deletes them.
+The view-count cache used by `scripts/captions_worklist.py --fetch-views` stamps
+each entry and drops anything older than 30 days on every read. Run the purge
+after each channel run, and at least weekly. See the
 [YouTube API Developer Policies](https://developers.google.com/youtube/terms/developer-policies).
 
 ## Local checks
@@ -110,6 +114,8 @@ purge them within 30 days. See the
 ```bash
 make yt-dryrun                          # dry-run the sync (no VIDEO = full plan)
 make yt-dryrun VIDEO=<video_id>         # one video, old-vs-new diff + backup path
+make yt-purge                           # list local API data older than 30 days (dry run)
+make yt-purge APPLY=1                   # delete it
 uv run pytest tests/youtube tests/scripts -q
 ```
 
