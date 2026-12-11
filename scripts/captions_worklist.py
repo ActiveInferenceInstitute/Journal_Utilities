@@ -13,10 +13,12 @@ import json
 import logging
 import os
 import sys
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from journal_utilities.youtube.captions import load_blocks, segments_for_video
+from journal_utilities.youtube.retention import read_views_cache, utcnow, write_views_cache
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_JOURNAL = REPO_ROOT.parent / "ActiveInferenceJournal"
@@ -146,20 +148,28 @@ def load_views_map(channel_videos_path: Path) -> dict[str, int]:
     return out
 
 
-def fetch_views(journal_dir: Path, views_map: dict[str, int], cache_path: Path) -> dict[str, int]:
-    """Fill ``views_map`` from the Data API, caching results on disk.
+def fetch_views(
+    journal_dir: Path,
+    views_map: dict[str, int],
+    cache_path: Path,
+    *,
+    now: datetime | None = None,
+) -> dict[str, int]:
+    """Fill ``views_map`` from the Data API, caching results on disk for 30 days.
 
     videos.list is 1 unit per call regardless of size (up to 50 ids), so
-    ~740 videos cost ~15 calls once; the cache makes every repeat run
-    free. Read-only: an API key suffices, no OAuth, no writes to YouTube.
+    ~740 videos cost ~15 calls once; the cache makes repeat runs within the
+    window free. Read-only: an API key suffices, no OAuth, no writes to YouTube.
+
+    View counts read with an API key are Non-Authorized Data, which the YouTube
+    Developer Policies (III.E.4) do not allow to be stored longer than 30 days.
+    Each cache entry therefore records its fetch time, and entries older than
+    30 days are dropped (and re-fetched when needed) on every read.
     """
-    cached: dict[str, int] = {}
-    if cache_path.is_file():
-        cached = load_json(cache_path) or {}
-        if not isinstance(cached, dict):
-            cached = {}
+    now = now or utcnow()
+    entries = read_views_cache(cache_path, now=now)
     merged: dict[str, int] = dict(views_map)
-    merged.update({k: int(v) for k, v in cached.items() if isinstance(v, int)})
+    merged.update({vid: entry["views"] for vid, entry in entries.items()})
 
     index = load_json(journal_dir / "INDEX.json") or {}
     ids: list[str] = []
@@ -170,6 +180,7 @@ def fetch_views(journal_dir: Path, views_map: dict[str, int], cache_path: Path) 
     if not missing:
         return merged
 
+    fetched_at = now.isoformat()
     try:
         from journal_utilities.youtube.client import YouTubeClient
 
@@ -181,12 +192,12 @@ def fetch_views(journal_dir: Path, views_map: dict[str, int], cache_path: Path) 
             views = (item.get("statistics") or {}).get("viewCount")
             if vid and views is not None:
                 merged[str(vid)] = int(views)
+                entries[str(vid)] = {"views": int(views), "fetched_at": fetched_at}
     except Exception as exc:  # noqa: BLE001 — planning tool: degrade to manifest views
         logger.error("videos.list fetch failed (%s); ranking without new views", exc)
         return merged
-    cache_path.parent.mkdir(parents=True, exist_ok=True)
-    cache_path.write_text(json.dumps(merged, indent=1, sort_keys=True), encoding="utf-8")
-    logger.info("views cache written: %s (%d ids)", cache_path, len(merged))
+    write_views_cache(cache_path, entries)
+    logger.info("views cache written: %s (%d ids, 30-day expiry)", cache_path, len(entries))
     return merged
 
 
@@ -239,14 +250,14 @@ def main() -> int:
             "Fetch view counts via Data API videos.list (1 unit per call, "
             "50 ids per call, read-only API key suffices; handoff rule 10: "
             "Data API only, never yt-dlp). Results cached at --views-cache "
-            "so repeat ranking runs cost 0 units."
+            "so repeat ranking runs within 30 days cost 0 units."
         ),
     )
     parser.add_argument(
         "--views-cache",
         type=Path,
         default=REPO_ROOT / "data/output/captions_views_cache.json",
-        help="JSON cache for --fetch-views (video_id -> viewCount)",
+        help="JSON cache for --fetch-views (entries expire after 30 days)",
     )
     parser.add_argument("--limit", type=int, default=0, help="Emit only the first N rows (0 = all)")
     args = parser.parse_args()
