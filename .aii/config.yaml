@@ -59,6 +59,12 @@ artifacts:
 - path: docs
   kind: doc
   description: Documentation tree.
+- path: docs/documentation-index.md
+  kind: doc
+  description: Documentation index (flat index of long-lived docs).
+- path: docs/workflows/publishing.md
+  kind: doc
+  description: Publishing workflow documentation.
 provenance:
   license: CC0-1.0
   citation:
@@ -102,9 +108,7 @@ tasks:
 docs:
 - README.md
 - AGENTS.md
-- ../docs/documentation-index.md
 - docs/README.md
 - docs/AGENTS.md
-- ../docs/workflows/publishing.md
 - docs/INTEGRATION.md
 schema: aii-sidecar/v1
