@@ -359,7 +359,7 @@ AssemblyAI scripts — Dave Douglass (2022)
 This repository carries a committed [`.aii/`](.aii/README.md) sidecar with curated
 InstituteOS metadata (`aii-sidecar/v1`): category, maturity, ecosystem relations,
 key artifacts, provenance, and portable tasks. It is read by
-[InstituteOS](https://github.com/ActiveInferenceInstitute/InstituteOS) tooling and
+InstituteOS tooling and
 does not affect the project's build or runtime.
 
 ## Methods manuscript
