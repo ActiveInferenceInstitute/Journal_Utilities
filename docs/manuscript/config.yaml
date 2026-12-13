@@ -1,7 +1,15 @@
 {
   "paper": {
     "title": "From Public Video to a Traceable Transcript Corpus",
-    "subtitle": "An architecture and verification study of Journal Utilities"
+    "subtitle": "An architecture and verification study of Journal Utilities",
+    "cover": {
+      "image": "figures/cover.png",
+      "alt": "Metadata enrichment, repair of split transcripts and index generation lead to a read-only comparison of a journal snapshot with a channel manifest."
+    },
+    "frontmatter": [
+      "front_coverage.md",
+      "front_decisions.md"
+    ]
   },
   "authors": [
     {
@@ -32,5 +40,11 @@
       "docx": false,
       "epub": false
     }
+  },
+  "rendering": {
+    "section_breaks": false,
+    "include_date": false,
+    "cover_height_fraction": 0.55,
+    "front_matter_figure_height_fraction": 0.72
   }
 }
