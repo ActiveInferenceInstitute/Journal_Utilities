@@ -13,6 +13,20 @@ An architecture and verification study of Journal Utilities. [Pinned source tree
 - [Discussion](04_discussion.md)
 - [Bibliography](references.bib)
 
+## Reading the opening figures
+
+The cover separates corpus production from read-only reconciliation. Two graphical
+abstracts work through five synthetic IDs and trace the different outcomes for
+strict and default validation at the cited source revision. No channel measurements
+enter the worked example.
+
+The [drawing script](../../scripts/manuscript_art.py) checks the
+[figure registry](./figures/figure_registry.json) and stages the
+three original illustrations in the disposable checkout. Run the same script
+with `--draw` in the pinned template environment to rebuild the artwork
+after reviewing changes. Inspect the images, source hashes, captions and
+alternative text before accepting a new registry.
+
 ## Render and validate
 
 Use a clean checkout named `Journal_Utilities` and the [pinned docxology renderer](https://github.com/docxology/template/tree/87704feae0a4490ef7dad9c931d268e8c30273c2).
@@ -32,6 +46,7 @@ cd "$renderer_checkout"
 uv sync --locked
 mkdir -p projects/working
 ln -s "$source_checkout" "projects/working/$source_name"
+uv run --no-sync python "$source_checkout/scripts/manuscript_art.py"
 uv run --no-sync python scripts/pipeline/stage_03_render.py --project "working/$source_name"
 uv run --no-sync python scripts/pipeline/stage_04_validate.py --project "working/$source_name"
 ```

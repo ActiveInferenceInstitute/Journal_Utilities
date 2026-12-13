@@ -1,0 +1,41 @@
+{
+  "figures": [
+    {
+      "alt_text": "Metadata enrichment, repair of split transcripts and index generation lead to a read-only comparison of a journal snapshot with a channel manifest.",
+      "filename": "cover.png",
+      "generated_by": "scripts/manuscript_art.py",
+      "label": "fig:cover",
+      "png_sha256": "0bfb8d26997581dd71d05600212605b7c36d0dc449c7792905e483f2d979e899",
+      "source_sha256": {
+        "docs/manuscript/02_methods.md": "54c7e45a4c1bf7ca137db5386e4c0569d11f50f01ef8b8072a2fa89579769536",
+        "docs/manuscript/references.bib": "ecee617f165b93eee01f7b1ac0e27b5ab03c11e78755d4f1a3bab37fb72c5ac9",
+        "scripts/manuscript_art.py": "70f76adb30b103998e95761984947ae28c7d976b02be7799694c0cc32c63a8ab"
+      }
+    },
+    {
+      "alt_text": "In this synthetic example, a session covers B, C is missing from the journal and D is an extra canonical part. A session ID outside the manifest does not count as an extra part.",
+      "filename": "coverage.png",
+      "generated_by": "scripts/manuscript_art.py",
+      "label": "fig:coverage",
+      "png_sha256": "beb8ea09913dcc229b7231b991144ecd7d8b127ce1032fd56d159954e6596bc6",
+      "source_sha256": {
+        "docs/manuscript/02_methods.md": "54c7e45a4c1bf7ca137db5386e4c0569d11f50f01ef8b8072a2fa89579769536",
+        "docs/manuscript/references.bib": "ecee617f165b93eee01f7b1ac0e27b5ab03c11e78755d4f1a3bab37fb72c5ac9",
+        "scripts/manuscript_art.py": "70f76adb30b103998e95761984947ae28c7d976b02be7799694c0cc32c63a8ab"
+      }
+    },
+    {
+      "alt_text": "An extra canonical part triggers a warning by default and an error in strict mode. Missing manifest IDs trigger errors in either mode. Other checks can fail independently.",
+      "filename": "decisions.png",
+      "generated_by": "scripts/manuscript_art.py",
+      "label": "fig:decisions",
+      "png_sha256": "13063f9bec4394f3bd58ff62dc43043a71ea306793d5516a55a2366283688fc0",
+      "source_sha256": {
+        "docs/manuscript/02_methods.md": "54c7e45a4c1bf7ca137db5386e4c0569d11f50f01ef8b8072a2fa89579769536",
+        "docs/manuscript/references.bib": "ecee617f165b93eee01f7b1ac0e27b5ab03c11e78755d4f1a3bab37fb72c5ac9",
+        "scripts/manuscript_art.py": "70f76adb30b103998e95761984947ae28c7d976b02be7799694c0cc32c63a8ab"
+      }
+    }
+  ],
+  "schema_version": "manuscript_figures_v1"
+}
