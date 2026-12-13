@@ -9,6 +9,29 @@ The Transcription module (`src/journal_utilities/transcribe/`) provides two dist
 | **MLX-Whisper** | `transcriber.py` | Apple Silicon (M1/M2/M3) | Fast, local, low-memory, timestamps |
 | **WhisperX** | `transcribe.py` | NVIDIA GPU (CUDA) | Speaker diarization, word-level alignment, batching |
 
+### Choose the dependency profile
+
+| Operation | Required extras | First optional import |
+| :--- | :--- | :--- |
+| Inspect a worklist or import the service definition | None for the transcription engines | Neither engine loads during module import |
+| Run a file worklist with WhisperX | `transcribe` | Constructing `TranscriptionService` loads WhisperX |
+| Query pending sessions in SurrealDB and transcribe | `rag` and `transcribe` | `process_untranscribed_sessions` checks the database client before loading models |
+| Run the local Apple Silicon engine | `transcribe-local` | MLX uses a separate package and runtime |
+
+The file worklist does not open a database. The database workflow uses the
+[SurrealDB async client](../reference/data.md). Installing the GPU extra alone
+does not supply that client. The isolated import tests run with site packages
+disabled and exercise each dependency boundary without credentials or audio.
+
+The [optional transcription upgrade](https://github.com/ActiveInferenceInstitute/Journal_Utilities/issues/74)
+is still open. Both transcription extras currently resolve Torch through their
+own dependency graphs. Review each graph and the target platform before use.
+For a parent update, compare the diarization constructor and its default
+speaker model with the locked source. The current service passes `use_auth_token`
+and `device`. A constructor expecting `token` instead requires an adapter change
+and a new end-to-end smoke test. Passing import checks alone establishes no
+model, accelerator or package compatibility.
+
 ## 1. Local Transcription (MLX-Whisper)
 
 Designed for local development on macOS. It serves as a fallback when YouTube captions are unavailable.
