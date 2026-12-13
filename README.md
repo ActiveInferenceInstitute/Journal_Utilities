@@ -365,3 +365,7 @@ does not affect the project's build or runtime.
 ## Methods manuscript
 
 [From Public Video to a Traceable Transcript Corpus](docs/manuscript/README.md) includes the paper source and reproducible PDF build.
+
+## Active Inference Skills
+
+See the [repository skill bundle](skills/README.md) for portable procedures, their source revisions, and installation instructions.

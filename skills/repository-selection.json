@@ -1,0 +1,40 @@
+{
+  "schema": "aii-host-skill-bundle/v1",
+  "host_repository": "ActiveInferenceInstitute/Journal_Utilities",
+  "host_baseline": "5b1d8bde47577775d5589fe8d5e6c9082e624063",
+  "skills_source": {
+    "repository": "ActiveInferenceInstitute/aii-active-inference-skills",
+    "commit": "a51b4323f4aab07011948cb223203b9410a256e5"
+  },
+  "selected_ids": [
+    "aii-check-readiness",
+    "aii-reproduce-artifact",
+    "aii-trace-research-claim"
+  ],
+  "selection": {
+    "repository": "ActiveInferenceInstitute/Journal_Utilities",
+    "revision": "58c4c88007365ac2607a8689e87551089506479e",
+    "url": "https://github.com/ActiveInferenceInstitute/Journal_Utilities/blob/58c4c88007365ac2607a8689e87551089506479e/docs/pipeline/README.md",
+    "direct_skills": [
+      "aii-check-readiness",
+      "aii-reproduce-artifact"
+    ],
+    "prerequisite_skills": [
+      "aii-trace-research-claim"
+    ],
+    "routes": [
+      {
+        "route_id": "repo-562914273",
+        "revision": "58c4c88007365ac2607a8689e87551089506479e",
+        "url": "https://github.com/ActiveInferenceInstitute/Journal_Utilities/blob/58c4c88007365ac2607a8689e87551089506479e/docs/pipeline/README.md",
+        "runtime": null,
+        "skills": [
+          "aii-check-readiness",
+          "aii-reproduce-artifact"
+        ],
+        "qualification": "reference",
+        "run_ids": []
+      }
+    ]
+  }
+}
