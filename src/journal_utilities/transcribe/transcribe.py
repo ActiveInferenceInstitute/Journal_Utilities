@@ -9,10 +9,6 @@ import logging
 import os
 import subprocess
 
-import whisperx
-from surrealdb import AsyncSurreal
-from whisperx.diarize import DiarizationPipeline
-
 logger = logging.getLogger(__name__)
 
 
@@ -28,6 +24,9 @@ class TranscriptionService:
     """
 
     def __init__(self, hf_token, device, batch_size, compute_type):
+        import whisperx
+        from whisperx.diarize import DiarizationPipeline
+
         self.device = device
         self.batch_size = batch_size
         self.hf_token = hf_token
@@ -130,6 +129,8 @@ class TranscriptionService:
         Returns:
             None
         """
+        import whisperx
+
         try:
             # 1. Transcribe with original whisper (batched)
             logger.info("Loading audio file: %s", audio_file)
@@ -255,6 +256,10 @@ async def process_untranscribed_sessions(
     Returns:
         None
     """
+    # Only database-backed sessions need the rag extra. Check it before
+    # loading model weights or entering the session-level error handler.
+    from surrealdb import AsyncSurreal
+
     try:
         # Create a single TranscriptionService instance to reuse across all sessions
         transcription_service = TranscriptionService(hf_token, device, batch_size, compute_type)
