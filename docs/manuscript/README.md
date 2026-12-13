@@ -1,5 +1,9 @@
 # From Public Video to a Traceable Transcript Corpus
 
+**Daniel Ari Friedman**
+
+Active Inference Institute
+
 An architecture and verification study of Journal Utilities. [Pinned source tree](https://github.com/ActiveInferenceInstitute/Journal_Utilities/tree/123df152de4ceac54f233a2df8b507741cb3f2ca).
 
 - [Abstract](00_abstract.md)
