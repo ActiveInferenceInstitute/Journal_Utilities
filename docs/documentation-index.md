@@ -68,6 +68,8 @@ These files are written by a script; do not hand-edit them.
 ## Manuscript
 
 - [Source and render instructions](manuscript/README.md)
+- [Tracing a five-ID comparison](manuscript/front_coverage.md)
+- [Reading strict and default outcomes](manuscript/front_decisions.md)
 
 ## Documentation areas
 
