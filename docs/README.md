@@ -68,3 +68,12 @@ hardcoded corpus counts, canonical schema pointers rather than prose mirrors).
 - [Media processing and export](pipeline/README.md)
 - [Schema and configuration](reference/README.md)
 - [Running and serving](operations/README.md)
+
+## What does a clean journal validation establish?
+
+Follow the [maintenance sequence](manuscript/02_methods.md) from metadata
+enrichment and split-transcript repair to index generation. The validator
+reads the existing journal files. Use the
+[evidence limits](manuscript/03_results_and_limitations.md) to separate a
+consistency check from a replay of the producers. Assessing transcription
+accuracy would also require comparison with the recording.
