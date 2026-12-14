@@ -1,20 +1,13 @@
 {
-  "schema": "aii-host-skill-bundle/v1",
+  "host_baseline": "add01e90a4693bca7eb1124e4811b911c4403968",
   "host_repository": "ActiveInferenceInstitute/Journal_Utilities",
-  "host_baseline": "5b1d8bde47577775d5589fe8d5e6c9082e624063",
-  "skills_source": {
-    "repository": "ActiveInferenceInstitute/aii-active-inference-skills",
-    "commit": "a51b4323f4aab07011948cb223203b9410a256e5"
-  },
+  "schema": "aii-host-skill-bundle/v1",
   "selected_ids": [
     "aii-check-readiness",
     "aii-reproduce-artifact",
     "aii-trace-research-claim"
   ],
   "selection": {
-    "repository": "ActiveInferenceInstitute/Journal_Utilities",
-    "revision": "58c4c88007365ac2607a8689e87551089506479e",
-    "url": "https://github.com/ActiveInferenceInstitute/Journal_Utilities/blob/58c4c88007365ac2607a8689e87551089506479e/docs/pipeline/README.md",
     "direct_skills": [
       "aii-check-readiness",
       "aii-reproduce-artifact"
@@ -22,19 +15,26 @@
     "prerequisite_skills": [
       "aii-trace-research-claim"
     ],
+    "repository": "ActiveInferenceInstitute/Journal_Utilities",
+    "revision": "58c4c88007365ac2607a8689e87551089506479e",
     "routes": [
       {
-        "route_id": "repo-562914273",
+        "qualification": "reference",
         "revision": "58c4c88007365ac2607a8689e87551089506479e",
-        "url": "https://github.com/ActiveInferenceInstitute/Journal_Utilities/blob/58c4c88007365ac2607a8689e87551089506479e/docs/pipeline/README.md",
+        "route_id": "repo-562914273",
+        "run_ids": [],
         "runtime": null,
         "skills": [
           "aii-check-readiness",
           "aii-reproduce-artifact"
         ],
-        "qualification": "reference",
-        "run_ids": []
+        "url": "https://github.com/ActiveInferenceInstitute/Journal_Utilities/blob/58c4c88007365ac2607a8689e87551089506479e/docs/pipeline/README.md"
       }
-    ]
+    ],
+    "url": "https://github.com/ActiveInferenceInstitute/Journal_Utilities/blob/58c4c88007365ac2607a8689e87551089506479e/docs/pipeline/README.md"
+  },
+  "skills_source": {
+    "commit": "bf2042e70430b9ec5787559c7fca26b87d3c15aa",
+    "repository": "ActiveInferenceInstitute/aii-active-inference-skills"
   }
 }
