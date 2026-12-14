@@ -22,11 +22,11 @@
 - [Status](#status)
 - [Features](#-features)
 - [Quick Start](#-quick-start)
-- [Architecture](#%EF%B8%8F-architecture)
+- [Architecture](#architecture)
 - [Documentation](#-documentation)
 - [Testing](#-testing)
 - [Journal v2 maintenance](#journal-v2-maintenance)
-- [Transcription & speaker naming](#%EF%B8%8F-transcription--speaker-naming)
+- [Transcription & speaker naming](#transcription--speaker-naming)
 - [Environment](#-environment)
 - [Contributing](#-contributing)
 - [InstituteOS sidecar](#instituteos-sidecar)
@@ -136,14 +136,15 @@ Cohere AI entity extraction (people, concepts, theories, organizations) and rela
 ## 🚀 Quick Start
 
 ```bash
-# 1. Clone & install
 git clone https://github.com/ActiveInferenceInstitute/Journal_Utilities.git
 cd Journal_Utilities
-uv sync --all-extras
-
-# 2. Run the default pipeline (Config → Validate → Export → Test → Serve)
-uv run python run.py
+uv sync --frozen --extra rag --extra interface --extra export --extra youtube --dev
+uv run --frozen python run.py --help
 ```
+
+The help screen lists commands before you select a pipeline. The environment above matches the [verification workflow](.github/workflows/test.yml). It leaves the platform-specific transcription engines out of the initial install. See the [transcription guide](docs/pipeline/transcription.md) for those options.
+
+Review the `[pipeline]` settings in `config.ini` before running `uv run python run.py` without a subcommand. The default sequence can write exports, run tests and start a web server. For a first local documentation check use `uv run --frozen python run.py gate docs`. Contributors can continue with the [source map](src/README.md) and [maintainer instructions](AGENTS.md).
 
 ### Pipeline Commands
 
@@ -159,7 +160,7 @@ uv run python run.py journal-check   # Read-only journal integrity gate
 
 ---
 
-## 🏗️ Architecture
+## Architecture
 
 ```mermaid
 graph TB
@@ -297,7 +298,7 @@ The final `journal-check` command is read-only and blocks handoff when metadata,
 indexes, transcript identities, duplicate handling, coverage, or the `main`
 branch's no-audio/no-credentials boundary is inconsistent.
 
-## 🎙️ Transcription & speaker naming
+## Transcription & speaker naming
 
 Journal transcripts follow a **raw vs derived** design (see
 [`docs/reference/JOURNAL_SCHEMA.md`](docs/reference/JOURNAL_SCHEMA.md)): `transcript.json` is the
