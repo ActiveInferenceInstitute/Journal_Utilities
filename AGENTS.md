@@ -85,15 +85,19 @@ full-detail transcript JSONs to GitHub releases `corpus-full-json-<date>`. The
 
 ### Environment
 
-We use `uv` for dependency management.
+Start at the repository root. Follow the [source guide](src/AGENTS.md) and the closest module guidance before editing a pipeline. Use the environment from the [gate runbook](docs/RUN_GUIDE.md) for the default checks. Install the transcription backend for the target platform only when needed.
 
 ```bash
-uv sync --all-extras
+uv sync --frozen --extra rag --extra interface --extra export --extra youtube --dev
+uv run --frozen python run.py --help
+uv run --frozen python run.py gate docs
 ```
 
 ### Running the App
 
-Always use `run.py` as the entry point.
+Use `run.py` as the application entry point. The documentation check covers relative links and publication identity fixtures. Run the full gate before submission. Preserve existing measurements unless deliberately refreshing the reports.
+
+Inspect the active output locations and network requirements first. A bare invocation follows the configured pipeline, including export and serve when enabled. Use explicit subcommands for a single operation.
 
 ```bash
 uv run python run.py full       # Run full pipeline

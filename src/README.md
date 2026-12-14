@@ -1,10 +1,8 @@
 # Source Code (`src/`)
 
-This directory contains the two main Python packages that power Journal-Utilities.
+This directory contains the [journal_utilities package](journal_utilities/README.md). The [root launcher](../run.py) selects a pipeline and loads its configuration.
 
-### Packages
-
-#### `journal_utilities/`
+## Package map
 
 **Unified Transcription, RAG, and Course Scaffolding Pipeline**
 
@@ -40,12 +38,15 @@ graph TD
     Scaffold --> ModuleMD[module.md]
 ```
 
-## Usage
+## Check the source tree
+
+From the repository root, follow the [environment instructions](../docs/RUN_GUIDE.md) and inspect the launcher before choosing a workflow.
 
 ```bash
-# Transcription pipeline
-make transcribe
-
-# Entity extraction
-make extract-entities
+uv run --frozen python run.py --help
+uv run --frozen python run.py gate docs
 ```
+
+- [Transcription](../docs/pipeline/transcription.md) covers platform-specific speech models.
+- [Knowledge extraction](../docs/operations/rag.md) covers data services and their prerequisites.
+- [Maintenance guidance](AGENTS.md) explains how to validate a change without modifying the corpus.
