@@ -6,7 +6,7 @@ The Transcription module (`src/journal_utilities/transcribe/`) provides two dist
 
 | Engine | File | Hardware | Features |
 | :--- | :--- | :--- | :--- |
-| **MLX-Whisper** | `transcriber.py` | Apple Silicon (M1/M2/M3) | Fast, local, low-memory, timestamps |
+| **MLX-Whisper** | `transcriber.py` | Apple Silicon (M1/M2/M3) | Local plain text without word timestamps |
 | **WhisperX** | `transcribe.py` | NVIDIA GPU (CUDA) | Speaker diarization, word-level alignment, batching |
 
 ### Choose the dependency profile
@@ -39,12 +39,18 @@ Designed for local development on macOS. It serves as a fallback when YouTube ca
 ### Usage (Local)
 
 ```bash
-# Transcribe all missing audio files
-uv run python scripts/transcribe_missing.py
+# Preview with site packages disabled. No model or download is needed.
+python3 -I -S scripts/transcribe_missing.py --dry-run --max-files 5
 
-# Transcribe specific files
-uv run python scripts/transcribe_missing.py --max-files 5 --model mlx-community/whisper-large-v3-turbo
+# Only after reviewing the locked transcribe-local profile and model source
+uv run --frozen --extra transcribe-local python scripts/transcribe_missing.py --max-files 5
 ```
+
+The preview and the batch select the first five eligible paths in filename
+order, skipping files with nonempty text transcripts before applying the cap.
+Each run checks the directory again, so changing the inputs can change the
+selection. Zero selects no files and skips model loading. Negative limits fail
+before transcription. Omitting the limit selects every eligible file.
 
 ### Implementation Details (`transcriber.py`)
 
