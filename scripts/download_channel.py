@@ -335,8 +335,6 @@ def main(argv: list[str] | None = None) -> int:
                 tsummary.skipped,
                 tsummary.failed,
             )
-        except ImportError:
-            logger.error("mlx-whisper not installed. Install with: uv pip install mlx-whisper")
         except Exception as exc:
             logger.error("Whisper transcription failed: %s", exc)
 
