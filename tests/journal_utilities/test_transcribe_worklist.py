@@ -77,3 +77,138 @@ class TestWriteJournalTranscript:
         text = (item / "transcript.txt").read_text()
         assert "## vidaaaaaaaa" in text and "## vidbbbbbbbb" in text
         assert len(json.loads((item / "transcript.json").read_text())) == 2
+
+
+def _offline(journal, cache, *args):
+    """Run the real command with local synthetic files and no engine credentials."""
+    import os
+    import subprocess
+
+    return subprocess.run(
+        [
+            sys.executable,
+            str(REPO / "scripts/transcribe_worklist.py"),
+            "--journal",
+            str(journal),
+            "--work-dir",
+            str(cache),
+            "--cached-only",
+            *args,
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        env={"PATH": os.environ["PATH"]},
+    )
+
+
+def test_offline_replay_validates_pairs_and_resumes(tmp_path):
+    _make_item(tmp_path, "A/session", ["vid00000001", "vid00000002"])
+    item = tmp_path / SRC_PREFIX / "A/session"
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    for index in (1, 2):
+        base = cache / f"vid0000000{index}.simple"
+        Path(f"{base}.txt").write_text(f"SPEAKER_00:\npart {index}")
+        Path(f"{base}.json").write_text(
+            json.dumps([{"speaker": "SPEAKER_00", "start": 0, "end": 1, "text": f" part {index}"}])
+        )
+    before = {p.name: p.read_bytes() for p in cache.iterdir()}
+    plan = _offline(tmp_path, cache)
+    assert plan.returncode == 0 and "2 cached" in plan.stdout
+    assert not (item / "transcript.txt").exists()
+    run = _offline(tmp_path, cache, "--run")
+    assert run.returncode == 0, run.stderr
+    assert (item / "transcript.txt").read_text().endswith("SPEAKER_00:\npart 2\n")
+    parts = json.loads((item / "transcript.json").read_text())
+    assert [p["video_id"] for p in parts] == ["vid00000001", "vid00000002"]
+    again = _offline(tmp_path, cache, "--run")
+    assert again.returncode == 0 and "0 items" in again.stdout
+    assert before == {p.name: p.read_bytes() for p in cache.iterdir()}
+
+
+def test_inconsistent_part_never_marks_an_item_complete(tmp_path):
+    import pytest
+
+    item = tmp_path / "item"
+    item.mkdir()
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    for vid in ("vid00000001", "vid00000002"):
+        (cache / f"{vid}.simple.txt").write_text("hello")
+        (cache / f"{vid}.simple.json").write_text('[{"text":"hello"}]')
+    bad = cache / "vid00000002.simple.json"
+    for raw in (
+        "[]",
+        "{}",
+        "[null]",
+        '[{"text":"different"}]',
+        '[{"text":"hello","start":2,"end":1}]',
+        '[{"text":"hello","start":0,"end":NaN}]',
+        '[{"text":"hello","speaker":3}]',
+    ):
+        bad.write_text(raw)
+        with pytest.raises(ValueError):
+            write_journal_transcript(item, ["vid00000001", "vid00000002"], cache)
+        assert not list(item.iterdir())
+
+
+def test_partial_cache_is_a_reported_failure_without_overwriting(tmp_path):
+    _make_item(tmp_path, "A/session", ["vid00000001"])
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    text = cache / "vid00000001.simple.txt"
+    text.write_text("private transcript contents")
+    run = _offline(tmp_path, cache, "--run")
+    assert run.returncode == 1 and "0 cached" in run.stdout
+    assert "vid00000001" in run.stderr
+    assert text.read_text() not in run.stdout + run.stderr
+    assert not list((tmp_path / SRC_PREFIX / "A/session").glob("transcript.*"))
+    assert list(cache.iterdir()) == [text]
+
+
+def test_install_resumes_only_an_identical_json_sidecar(tmp_path):
+    import pytest
+
+    item, cache = tmp_path / "item", tmp_path / "cache"
+    item.mkdir()
+    cache.mkdir()
+    vid = "vid00000001"
+    (cache / f"{vid}.simple.txt").write_text("hello")
+    (cache / f"{vid}.simple.json").write_text('[{"text": "hello"}]')
+    data, text = item / "transcript.json", item / "transcript.txt"
+    data.write_text("independent edit")
+    with pytest.raises(ValueError, match="differs"):
+        write_journal_transcript(item, [vid], cache)
+    assert data.read_text() == "independent edit" and not text.exists()
+    data.write_text(json.dumps([{"video_id": vid, "segments": [{"text": "hello"}]}]))
+    write_journal_transcript(item, [vid], cache)
+    assert text.read_text() == "hello\n"
+    text.write_text("reviewed text")
+    with pytest.raises(FileExistsError):
+        write_journal_transcript(item, [vid], cache)
+    assert text.read_text() == "reviewed text"
+
+
+def test_rejects_non_regular_or_repeated_inputs(tmp_path):
+    import pytest
+
+    item, cache = tmp_path / "item", tmp_path / "cache"
+    item.mkdir()
+    cache.mkdir()
+    vid = "vid00000001"
+    plain = cache / f"{vid}.simple.txt"
+    data = cache / f"{vid}.simple.json"
+    original = tmp_path / "real.txt"
+    original.write_text("hello")
+    plain.symlink_to(original)
+    data.write_text('[{"text":"hello"}]')
+    with pytest.raises(ValueError, match="regular files"):
+        write_journal_transcript(item, [vid], cache)
+    plain.unlink()
+    plain.write_text("hello")
+    for vids in ([], [vid, vid]):
+        with pytest.raises(ValueError, match="distinct"):
+            write_journal_transcript(item, vids, cache)
+    assert not list(item.iterdir())
+    assert original.read_text() == "hello"
