@@ -76,7 +76,7 @@ def parse_args() -> argparse.Namespace:
         "--max-files",
         type=int,
         default=None,
-        help="Maximum number of files to transcribe",
+        help="Limit preview or execution to this many files (0 selects none)",
     )
     parser.add_argument(
         "--dry-run",
@@ -90,7 +90,10 @@ def parse_args() -> argparse.Namespace:
         help="Enable debug logging",
     )
 
-    return parser.parse_args()
+    args = parser.parse_args()
+    if args.max_files is not None and args.max_files < 0:
+        parser.error("--max-files must be nonnegative")
+    return args
 
 
 def main() -> int:
@@ -109,8 +112,10 @@ def main() -> int:
 
     # Dry-run: just list missing files
     if args.dry_run:
-        missing = find_missing_transcripts(args.audio_dir, args.transcript_dir)
-        logger.info("Missing transcripts: %d", len(missing))
+        missing = find_missing_transcripts(
+            args.audio_dir, args.transcript_dir, max_files=args.max_files
+        )
+        logger.info("Selected missing transcripts: %d", len(missing))
         for path in missing:
             print(f"  {path.stem}  ({path.name})")
         return 0

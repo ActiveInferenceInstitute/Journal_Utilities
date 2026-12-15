@@ -128,12 +128,16 @@ def transcribe_audio(
             model=model,
         )
 
-    except ImportError:
-        logger.error("mlx-whisper not installed. Install with: uv pip install mlx-whisper")
+    except ImportError as exc:
+        if isinstance(exc, ModuleNotFoundError) and exc.name == "mlx_whisper":
+            error = "mlx-whisper unavailable. Review the transcribe-local profile in docs/pipeline/transcription.md"
+        else:
+            error = f"MLX transcription import failed: {exc}"
+        logger.error("Transcription failed for %s: %s", video_id, error)
         return TranscriptionResult(
             video_id=video_id,
             status=TranscriptionStatus.FAILED,
-            error="mlx-whisper not installed",
+            error=error,
             model=model,
         )
     except Exception as exc:
@@ -152,6 +156,8 @@ def find_missing_transcripts(
     audio_dir: Path,
     transcript_dir: Path,
     audio_extensions: list[str] | None = None,
+    *,
+    max_files: int | None = None,
 ) -> list[Path]:
     """
     Find audio files that have no corresponding transcript.
@@ -160,10 +166,13 @@ def find_missing_transcripts(
         audio_dir: Directory containing audio files.
         transcript_dir: Directory containing transcript .txt files.
         audio_extensions: File extensions to consider (default: ['.mp3', '.wav', '.m4a']).
+        max_files: Nonnegative limit after sorting and cache checks, or None for all.
 
     Returns:
         Sorted list of audio file paths missing transcripts.
     """
+    if max_files is not None and max_files < 0:
+        raise ValueError("max_files must be nonnegative")
     if audio_extensions is None:
         audio_extensions = [".mp3", ".wav", ".m4a"]
 
@@ -192,7 +201,7 @@ def find_missing_transcripts(
         len(missing),
         total_audio,
     )
-    return missing
+    return missing[:max_files]
 
 
 def transcribe_missing(
@@ -211,16 +220,15 @@ def transcribe_missing(
         transcript_dir: Directory to save transcript .txt files.
         model: MLX Whisper model identifier.
         language: Language code for transcription.
-        max_files: Optional limit on number of files to transcribe.
+        max_files: Nonnegative limit on files to transcribe, or None for all.
         audio_extensions: File extensions to consider.
 
     Returns:
         TranscriptionSummary with counts and individual results.
     """
-    missing = find_missing_transcripts(audio_dir, transcript_dir, audio_extensions)
-
-    if max_files:
-        missing = missing[:max_files]
+    missing = find_missing_transcripts(
+        audio_dir, transcript_dir, audio_extensions, max_files=max_files
+    )
 
     summary = TranscriptionSummary(total=len(missing))
     logger.info("Starting batch transcription of %d files", len(missing))

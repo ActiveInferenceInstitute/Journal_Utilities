@@ -91,15 +91,14 @@ Standalone local transcription for videos missing transcripts.
 ```bash
 python scripts/transcribe_missing.py --help
 
-# Transcribe all missing (Apple Silicon, mlx-whisper)
-python scripts/transcribe_missing.py
-
-# Dry run to preview what would be transcribed
-python scripts/transcribe_missing.py --dry-run
-
-# Limit to N files
-python scripts/transcribe_missing.py --max-files 5
+# Preview up to five missing transcripts without optional packages
+python3 -I -S scripts/transcribe_missing.py --dry-run --max-files 5
 ```
+
+Preview and execution share the limit. Zero selects no files, a negative
+value fails, and an omitted limit selects all missing files. Review the
+[local profile and model guidance](../docs/pipeline/transcription.md)
+before running without `--dry-run` on Apple Silicon.
 
 ## `transcribe_worklist.py`
 
