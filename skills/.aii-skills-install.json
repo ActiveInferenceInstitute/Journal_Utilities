@@ -3,22 +3,22 @@
   "skills": {
     "aii-check-readiness": {
       "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
-      "SKILL.md": "6fb07561cc4ace448ff7a4467a15c5550b2a0668686e39d239f60a94b597476e",
-      "references/checker-and-findings.md": "9f1789e89611c1e073473bb26030b5978d187a3ec451dfedbd104de18ee32fe2"
+      "SKILL.md": "a79eda61d3acf765be0e30226f21e9b0bd9c0610d5e4985947098fd28d0b4640",
+      "references/checker-and-findings.md": "0a6975157194298f6a621e2157f643e43ea16bd8bf601e99fd89fffaaebbfeb2"
     },
     "aii-reproduce-artifact": {
       "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
-      "SKILL.md": "eac04d59c71ed929b5ca07739c6e6625dea5a197543f0f3acd8b1f83ba42e02a",
+      "SKILL.md": "104b41dda15183f120e5914d7a586825415643d8c7f004189d394bdce4bac676",
       "UPSTREAM-LICENSE": "72f87c6cb562ffc6f870dc124d86b45ee0df5460e83fe8443d8e2ae65777e978",
-      "references/computeference.md": "4d7a6766c6dd4551606e43f6974aab1eab7ebc12f4e4cd72da18e6333c488372",
+      "references/computeference.md": "ea9852a584283d3cc9b77e764cce258dd18e82cea696c14c85bbc204bb429ee1",
       "references/fep-evolution.md": "e5e68736c3c5cec060a4bced1a6a6de1f41943a54566e54d108d1369829b8265",
       "references/power.md": "415b6a36a9aa378aa37e5a70c7b7b5ec9bbd5720fdd68a83207ada2ac6886ef7",
       "references/step-by-step.md": "bff0374361488f5222f8529e7858531fbb4be7e8b6acac11e2ca58b82c84ec73"
     },
     "aii-trace-research-claim": {
       "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
-      "SKILL.md": "ebc6cf84f0f18641d2b3648ebe63a5cf1ba2e332bc5e11c70d9cf6662ccd5ee1",
-      "references/upstream-receipts.md": "5d42b6699fcf500453ee8340ae58add31da47f98ad71c4042a187e57fe713a8c"
+      "SKILL.md": "32c6df6fe686541b12a21a23ff375b9b838daff103e75455f071baca21e0ed67",
+      "references/upstream-receipts.md": "de5bf9c1b622fb4c72a27e547ed3164a2a3fd928863a1a7f39a11122b55cc622"
     }
   },
   "target": "portable"
