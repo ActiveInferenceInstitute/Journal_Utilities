@@ -11,7 +11,7 @@ sibling `ActiveInferenceJournal` checkout. Run any of them as
 ```text
 YouTube ingest            download_channel.py --> data/output/channel_videos.json
                           sync_youtube_metadata.py (enrich titles/tags/chapters from local metadata)
-Transcription             transcribe_missing.py / transcribe_worklist.py (mlx-whisper, Mac)
+Transcription             transcribe_missing.py (MLX) / transcribe_worklist.py (WhisperX)
                           transcription_status.py (read-only coverage report)
 Caption/subtitle layer    derive_captions_from_json.py (transcript.json -> captions/*.srt)
                           txt_to_segments.py (plain .txt -> pseudo-timed segments)
@@ -119,7 +119,10 @@ uv run python scripts/transcribe_worklist.py --run --max-videos 20 \
 ```
 
 Requires `HF_TOKEN` (or `HUGGINGFACE_TOKEN`) in `.env` for diarization models.
-Resumable: already-processed videos are skipped on reruns.
+Use `--cached-only` to check saved text and segments without loading
+a model or reading credentials. Add `--run` to assemble verified pairs.
+Missing or inconsistent items produce a nonzero exit. See the
+[offline replay procedure](../docs/pipeline/transcription.md#offline-cache-replay).
 
 ## `scaffold_youtube_courses.py`
 
