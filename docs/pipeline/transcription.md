@@ -83,6 +83,41 @@ uv run python scripts/transcribe_worklist.py --run
 (`make transcribe` runs the **local** `mlx-whisper` pipeline instead —
 `scripts/transcribe_missing.py` — see "Local Transcription" above.)
 
+### Offline cache replay
+
+For a model migration, preserve the original results in their own directory.
+Use a separate cache per model, checkpoint revision, backend and device.
+Record the model source, revision, artifact digests and runtime versions
+alongside each run. A matching filename alone cannot establish which
+weights or audio produced it.
+
+```sh
+uv run --frozen python scripts/transcribe_worklist.py --journal ../review --work-dir ../cache --cached-only
+uv run --frozen python scripts/transcribe_worklist.py --journal ../review --work-dir ../cache --cached-only --run
+```
+
+The first command inspects the missing-item worklist. The second assembles
+complete items in the review checkout. Neither command downloads audio,
+reads model credentials or initializes WhisperX. Both retain the ordinary
+exclusions for private, duplicate and future items. The command returns
+a nonzero exit if a required cache is absent or inconsistent. A partial
+multipart item is withheld while other complete items can still be written.
+
+Each public video needs a nonempty `.simple.txt` and a `.simple.json`
+segment list. The words in the text must agree with the segments in order,
+with optional generated speaker headers and normalized whitespace. If
+present, time pairs must be finite, nonnegative and ordered within each
+segment. Older untimed caches remain readable. A speaker label must be a
+string when present. Inspect bad pairs in place before deciding whether to
+recompute them in a fresh work directory.
+
+The writer stages both files in the journal directory and uses hard links
+to install them without replacing edits. The filesystem must support hard
+links. The completion marker `transcript.txt` is installed last. An interrupted
+write can resume when the existing JSON matches byte for byte. These checks
+establish pair consistency. Alignment quality, speaker identity, raw word
+timings and actual device execution need their own evidence.
+
 ### Architecture (`transcribe.py`)
 
 The `TranscriptionService` class orchestrates a complex pipeline:

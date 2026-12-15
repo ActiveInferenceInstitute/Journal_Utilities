@@ -92,7 +92,8 @@ class TranscriptionService:
         """
         return self.remove_words(detailed_transcript)
 
-    def output_text(self, simple_transcript):
+    @staticmethod
+    def output_text(simple_transcript):
         """
         Convert simplified transcript to a formatted text string.
 
