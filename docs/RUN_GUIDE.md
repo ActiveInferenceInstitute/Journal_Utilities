@@ -110,3 +110,12 @@ against the project root; absolute paths remain absolute.
 transcript paths under `RAG_BASE_PATH` (default `.`).
 `make format` runs both Ruff operations over `src/ tests/ scripts/`; it changes
 files and is not an acceptance-only command.
+
+## Software versions
+
+The Python distribution uses the UTC release date. A release on 7 March
+2027 would use version `2027.3.7` and Git tag `v2027.03.07`. Add `.1`
+for a second release that day. Keep the project manifest, editable lock
+entry, import version and software citation in sync. The JournalRAG
+application, web API, corpus snapshots and journal schemas have their own
+versions and release checks.
