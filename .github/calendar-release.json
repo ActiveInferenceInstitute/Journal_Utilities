@@ -1,0 +1,12 @@
+{
+  "anchors": [
+    "pyproject.toml",
+    "uv.lock",
+    "tests/test_distribution_version.py"
+  ],
+  "mode": "python",
+  "rationale": "The journal-utilities Python distribution follows the calendar tag. Its public interfaces and data formats keep independent compatibility identifiers.",
+  "repository": "ActiveInferenceInstitute/Journal_Utilities",
+  "schema": 1,
+  "tag": "v2026.12.16"
+}
