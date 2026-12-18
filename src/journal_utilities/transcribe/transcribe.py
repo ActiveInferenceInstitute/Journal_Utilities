@@ -39,7 +39,7 @@ class TranscriptionService:
         self.align_model, self.metadata = whisperx.load_align_model(
             language_code="en", device=device
         )
-        self.diarize_model = DiarizationPipeline(use_auth_token=hf_token, device=device)
+        self.diarize_model = DiarizationPipeline(token=hf_token, device=device)
 
     def download_audio(self, video_url, output_wav_file, ffmpeg_location="/usr/bin"):
         """Function to download and prepare the audio file"""

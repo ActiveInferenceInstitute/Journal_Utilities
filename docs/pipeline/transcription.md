@@ -23,14 +23,25 @@ The file worklist does not open a database. The database workflow uses the
 does not supply that client. The isolated import tests run with site packages
 disabled and exercise each dependency boundary without credentials or audio.
 
-The [optional transcription upgrade](https://github.com/ActiveInferenceInstitute/Journal_Utilities/issues/74)
-is still open. Both transcription extras currently resolve Torch through their
-own dependency graphs. Review each graph and the target platform before use.
-For a parent update, compare the diarization constructor and its default
-speaker model with the locked source. The current service passes `use_auth_token`
-and `device`. A constructor expecting `token` instead requires an adapter change
-and a new end-to-end smoke test. Passing import checks alone establishes no
-model, accelerator or package compatibility.
+The WhisperX extra uses the checked-in uv lock on Python 3.12 through 3.14.
+It pins WhisperX upstream revision [8d8e43b](https://github.com/m-bain/whisperX/commit/8d8e43bf3698dd1df4b011c0f1a8dd1d468ae365) with
+Torch 2.13, TorchVision 0.28, TorchAudio 2.11,
+TorchCodec 1.0 and pyannote.audio 4.2. The uv overrides keep those versions
+together while the upstream metadata still pins Torch 2.8. The pinned
+source allows the current Transformers and Hugging Face Hub dependencies.
+Install this downstream profile with the checked-in uv lock. A standard pip
+resolution uses WhisperX's published requirements and cannot select this
+stack. WhisperX declares Python below 3.14. The Python 3.14 path is a locally
+tested downstream profile. ONNX Runtime wheel availability bounds the profile. The core runs on Python 3.15, and the Apple Silicon MLX extra uses
+Torch 2.15 and the compatible MLX and scientific Python wheels on Python 3.15.
+
+The upgraded diarization pipeline uses pyannote's Community-1 model and the
+`token` argument. Keep the source revision and model identity with any new
+transcripts. The GPU profile pairs Torch’s CUDA 13 build with a CTranslate2 wheel built
+against CUDA 12.8. Qualification must verify discovery of CUDA 12 cuBLAS and
+the required cuDNN libraries alongside Torch’s CUDA libraries in the same
+process. The lock checks do not exercise that runtime. See [issue #74](https://github.com/ActiveInferenceInstitute/Journal_Utilities/issues/74)
+for accelerator and model qualification.
 
 ## 1. Local Transcription (MLX-Whisper)
 
@@ -70,8 +81,10 @@ only in `metadata.json` `parts[].speakers` (see [`JOURNAL_SCHEMA.md`](../referen
 
 ### Requirements
 
-- NVIDIA GPU with CUDA 12+
-- HuggingFace Token (for `pyannote/speaker-diarization-3.1`)
+- NVIDIA GPU and a driver supporting CUDA 13 for the locked x86-64 GPU profile
+- macOS 14 or newer for the Apple Silicon CPU wheels
+- Hugging Face token with access to `pyannote/speaker-diarization-community-1`
+- Python 3.12–3.14 and system FFmpeg libraries supported by TorchCodec
 
 ### Usage (GPU)
 
@@ -83,7 +96,7 @@ dry-run plan by default; add `--run` to transcribe):
 uv run python scripts/transcribe_worklist.py
 
 # Run WhisperX transcription + diarization for items missing transcripts
-uv run python scripts/transcribe_worklist.py --run
+uv run --frozen --python 3.14 --extra transcribe python scripts/transcribe_worklist.py --run
 ```
 
 (`make transcribe` runs the **local** `mlx-whisper` pipeline instead —
