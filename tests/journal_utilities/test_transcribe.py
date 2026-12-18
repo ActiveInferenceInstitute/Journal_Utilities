@@ -212,4 +212,4 @@ class TestTranscriptionServiceInit:
 
             mock_load_model.assert_called_once()
             mock_align_model.assert_called_once()
-            mock_diarize.assert_called_once()
+            mock_diarize.assert_called_once_with(token="token", device="cpu")

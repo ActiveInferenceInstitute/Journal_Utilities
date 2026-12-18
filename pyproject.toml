@@ -23,9 +23,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# WhisperX (torch + diarization) — the heavy GPU transcription stack
+# WhisperX and ONNX Runtime on Python 3.12–3.14. The core and MLX extras
+# keep their own interpreter support.
 transcribe = [
-    "whisperx @ git+https://github.com/m-bain/whisperX.git",
+    "whisperx[align-torch] @ git+https://github.com/m-bain/whisperX.git@8d8e43bf3698dd1df4b011c0f1a8dd1d468ae365 ; python_version < '3.15'",
+    "torch>=2.13.0; python_version < '3.15'",
 ]
 # Entity extraction / JournalRAG
 rag = [
@@ -165,3 +167,49 @@ ignore_errors = true
 # typing effort stays on the pipeline modules.
 module = ["journal_utilities.interface.app"]
 ignore_errors = true
+
+[tool.uv]
+# Upstream WhisperX still declares Torch 2.8. The overrides select the
+# reviewed dependency family used with the pinned upstream revision.
+constraint-dependencies = [
+    "numpy>=2.3.5; python_version >= '3.14' and python_version < '3.15'",
+    "numpy>=2.5.5; python_version >= '3.15'",
+    "scipy>=1.18.1; python_version >= '3.15'",
+    "tiktoken>=0.14.0; python_version >= '3.15'",
+    "transformers>=5.10.1",
+    "regex>=2026.12.10; python_version >= '3.15'",
+    "numba>=0.68.1; python_version >= '3.15'",
+    "mlx>=0.32.5; python_version >= '3.15'",
+    "pandas>=2.3.3; python_version >= '3.14' and python_version < '3.15'",
+]
+override-dependencies = [
+    "torch==2.13.0; python_version < '3.15'",
+    "torch==2.15.0; python_version >= '3.15'",
+    "torchaudio==2.11.1",
+    "torchvision==0.28.0",
+    "torchcodec==1.0.0",
+    "pyannote-audio==4.2.0",
+    "ctranslate2==4.9.3",
+    "av==19.1.0",
+    "onnxruntime==1.32.0",
+]
+
+[tool.uv.sources]
+torch = [
+    { index = "torch-cpu", marker = "sys_platform == 'linux' and platform_machine == 'aarch64'" },
+    { index = "torch-cu130", marker = "python_version < '3.15' and sys_platform != 'darwin' and (platform_machine == 'x86_64' or platform_machine == 'AMD64')" },
+]
+torchvision = [
+    { index = "torch-cpu", marker = "sys_platform == 'linux' and platform_machine == 'aarch64'" },
+    { index = "torch-cu130", marker = "python_version < '3.15' and sys_platform != 'darwin' and (platform_machine == 'x86_64' or platform_machine == 'AMD64')" },
+]
+
+[[tool.uv.index]]
+name = "torch-cu130"
+url = "https://download.pytorch.org/whl/cu130"
+explicit = true
+
+[[tool.uv.index]]
+name = "torch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
