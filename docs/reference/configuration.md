@@ -34,7 +34,7 @@ Controls the download step (`uv run python run.py download`). The standalone
 | `resume` | `true` | Skip files that already exist. |
 | `max_videos` | `0` | Stop after N videos (0 = unlimited). |
 | `delay` | `1` | Seconds to wait between requests (rate limiting). |
-| `cookies_from_browser` | | Browser to extract cookies from (`chrome`, `firefox`) to bypass 403s. ⚠ See the cookie-safety note in `CLAUDE.md` — never commit `cookies.txt`. |
+| `cookies_from_browser` | | Browser to extract cookies from (`chrome`, `firefox`) to bypass 403s. ⚠ See the cookie-safety note in `AGENTS.md` — never commit `cookies.txt`. |
 | `audio_format` | `mp3` | Format for audio downloads (`mp3`, `wav`, `m4a`). |
 | `video_quality` | `best` | Video quality selector (`best`, `720p`, `480p`, `360p`). |
 | `transcript_languages` | `en` | Comma-separated list of languages to download (e.g. `en,es`). |
