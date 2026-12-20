@@ -11,7 +11,7 @@ sibling `ActiveInferenceJournal` checkout. Run any of them as
 ```text
 YouTube ingest            download_channel.py --> data/output/channel_videos.json
                           sync_youtube_metadata.py (enrich titles/tags/chapters from local metadata)
-Transcription             transcribe_missing.py (MLX) / transcribe_worklist.py (WhisperX)
+Transcription             transcribe_missing.py (MLX) / transcribe_worklist.py (speakers)
                           transcription_status.py (read-only coverage report)
 Caption/subtitle layer    derive_captions_from_json.py (transcript.json -> captions/*.srt)
                           txt_to_segments.py (plain .txt -> pseudo-timed segments)
@@ -102,7 +102,7 @@ before running without `--dry-run` on Apple Silicon.
 
 ## `transcribe_worklist.py`
 
-GPU WhisperX worklist for the journal — plans and runs transcription + speaker
+Speaker transcription worklist for the journal — plans and runs transcription + speaker
 diarization for items that need it (dry-run plan by default; add `--run`).
 
 ### Usage — transcribe_worklist
@@ -144,21 +144,9 @@ python scripts/scaffold_youtube_courses.py
 
 ## `patch_whisperx.py`
 
-Patches WhisperX for compatibility with pyannote.audio 4.0+.
-
-### Usage — patch_whisperx
-
-Run after installing WhisperX:
-
-```bash
-python scripts/patch_whisperx.py
-```
-
-### When to Run
-
-- After initial `uv sync` installation
-- After upgrading WhisperX or pyannote.audio
-- If speaker diarization fails with API errors
+Historical repair tool for separately maintained WhisperX environments.
+The current `transcribe` extra uses the speaker transcription backend described
+in [the transcription guide](../docs/pipeline/transcription.md).
 
 ## `fix_scheduled_dates.py`
 

@@ -1,5 +1,5 @@
 """
-This module handles the transcription of audio files using WhisperX,
+This module handles the transcription of audio files with word alignment and diarization,
 and updates the transcription status in the database.
 """
 
@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 
 class TranscriptionService:
     """
-    A service for transcribing audio files using WhisperX, including alignment and diarization.
+    A service for transcribing audio files with word alignment and diarization.
 
     Attributes:
         hf_token (str): Hugging Face token for authentication.
@@ -23,23 +23,16 @@ class TranscriptionService:
         compute_type (str): Compute type (e.g., 'float16', 'int8').
     """
 
-    def __init__(self, hf_token, device, batch_size, compute_type):
-        import whisperx
-        from whisperx.diarize import DiarizationPipeline
+    def __init__(self, hf_token, device, batch_size, compute_type, *, diarization_model=None):
+        from .speaker_backend import SpeakerTranscriptionBackend
 
         self.device = device
         self.batch_size = batch_size
         self.hf_token = hf_token
         self.compute_type = compute_type
-        self.model = whisperx.load_model(
-            "large-v3", device, compute_type=compute_type, language="en"
+        self.backend = SpeakerTranscriptionBackend(
+            hf_token, device, compute_type, diarization_model
         )
-
-        # Load alignment model and diarization pipeline during initialization
-        self.align_model, self.metadata = whisperx.load_align_model(
-            language_code="en", device=device
-        )
-        self.diarize_model = DiarizationPipeline(use_auth_token=hf_token, device=device)
 
     def download_audio(self, video_url, output_wav_file, ffmpeg_location="/usr/bin"):
         """Function to download and prepare the audio file"""
@@ -130,39 +123,10 @@ class TranscriptionService:
         Returns:
             None
         """
-        import whisperx
-
         try:
-            # 1. Transcribe with original whisper (batched)
-            logger.info("Loading audio file: %s", audio_file)
-            audio = whisperx.load_audio(audio_file)
-            logger.info("Starting transcription with WhisperX model")
-            result = self.model.transcribe(audio, batch_size=self.batch_size)
-            logger.info(
-                "Transcription complete, %d segments found", len(result.get("segments", []))
-            )
+            logger.info("Transcribing, aligning and diarizing %s", audio_file)
+            result_segments = self.backend.transcribe(audio_file, self.batch_size)
 
-            # 2. Align whisper output
-            logger.info("Starting alignment")
-            result = whisperx.align(
-                result["segments"],
-                self.align_model,
-                self.metadata,
-                audio,
-                self.device,
-                return_char_alignments=False,
-            )
-            logger.info("Alignment complete")
-
-            # 3. Assign speaker labels
-            logger.info("Starting diarization")
-            diarize_segments = self.diarize_model(audio)
-            logger.info("Diarization complete, assigning speaker labels")
-            result = whisperx.assign_word_speakers(diarize_segments, result)
-            logger.info("Speaker assignment complete")
-
-            # 4. Write to JSON file
-            result_segments = result["segments"]
             base_filename = os.path.splitext(os.path.basename(audio_file))[0]
             output_file = os.path.join(output_dir, f"{base_filename}.json")
             logger.info("Writing full JSON to %s", output_file)
@@ -207,10 +171,10 @@ async def transcribe_and_update(transcription_service, db, session, wav_director
         audio_file = f"{wav_directory}/{session['filename']}"
         session_id = session["id"]
         logger.info("Transcription started for session %s", session_id)
-        # WhisperX is CPU/GPU-heavy and blocking; don't stall the event loop.
+        # Transcription is CPU/GPU-heavy and blocking; don't stall the event loop.
         await asyncio.to_thread(transcription_service.transcribe, output_dir, audio_file)
         update_result = await db.query(
-            "UPDATE $id MERGE { transcribed: true, transcript_method: 'WhisperX' };",
+            "UPDATE $id MERGE { transcribed: true, transcript_method: 'Faster Whisper + wav2vec2 + pyannote Community-1' };",
             {"id": session_id},
         )
         logger.info(

@@ -44,7 +44,7 @@ graph LR
     end
 
     subgraph Process
-        D -->|mlx-whisper / WhisperX| C
+        D -->|mlx-whisper / speaker transcription| C
         C -->|Cohere AI| E[🧠 Entities & Graph]
         C -->|5 formats| F[📄 Export]
     end
@@ -77,7 +77,7 @@ What needs network, credentials or a private checkout:
 
 - `run.py download` and channel enumeration need YouTube access via `yt-dlp`; the
   YouTube Data API helpers additionally need OAuth credentials and spend quota.
-- Transcription needs WhisperX/GPU models (`HUGGINGFACE_TOKEN`) or Apple Silicon
+- Transcription needs speaker transcription models (`HUGGINGFACE_TOKEN`) or Apple Silicon
   `mlx-whisper`.
 - Entity extraction needs `COHERE_API_KEY` and a live SurrealDB; the web interface
   needs the `.[interface]` group and, for chat, a running Ollama.
@@ -177,7 +177,7 @@ graph TB
         direction TB
         YT["youtube/<br/>channel · playlist · categorizer"]
         DL["download/<br/>downloader"]
-        TR["transcribe/<br/>mlx-whisper · WhisperX"]
+        TR["transcribe/<br/>mlx-whisper · speaker transcription"]
         EX["export/<br/>exporter (5 formats)"]
         DATA["data/<br/>database · importer"]
         RAG["rag/<br/>extractors · graph · models"]
@@ -215,7 +215,7 @@ Journal-Utilities/
 ├── src/journal_utilities/        # Main package
 │   ├── youtube/                  #   Channel enumeration, categorizer
 │   ├── download/                 #   yt-dlp download engine
-│   ├── transcribe/               #   MLX-Whisper + WhisperX
+│   ├── transcribe/               #   MLX-Whisper + speaker transcription
 │   ├── data/                     #   SurrealDB client + Coda importer
 │   ├── interface/                #   FastAPI SPA + Ollama chat
 │   ├── rag/                      #   Entity extraction pipeline
@@ -250,7 +250,7 @@ and [`docs/operations/REFACTOR_READINESS.md`](docs/operations/REFACTOR_READINESS
 | [**Configuration**](docs/reference/configuration.md) | `config.ini` sections, environment variables, pipeline step control |
 | [**YouTube**](docs/pipeline/youtube.md) | Channel enumeration, playlist parsing, title categorization |
 | [**Download**](docs/pipeline/youtube_download.md) | Cookie auth, 403 troubleshooting, download strategies |
-| [**Transcription**](docs/pipeline/transcription.md) | MLX-Whisper (Mac), WhisperX (GPU), model selection |
+| [**Transcription**](docs/pipeline/transcription.md) | MLX-Whisper (Mac), speaker transcription (CPU/CUDA), model selection |
 | [**Subtitles → Translations**](docs/pipeline/translation.md) | Hosted OpenRouter subtitle translation |
 | [**Export**](docs/pipeline/export.md) | Format details, metadata enrichment, library API |
 | [**Web Interface**](docs/operations/web_interface.md) | API endpoints, SPA frontend, development server |
@@ -311,7 +311,7 @@ never transcribed. All commands are dry-run by default.
 # corpus status: diarized / captions-only / excluded / scheduled
 uv run python scripts/transcription_status.py
 
-# WhisperX + diarization for items missing transcripts (GPU, resumable)
+# Speaker transcription for items missing transcripts (resumable)
 uv run python scripts/transcribe_worklist.py            # plan
 uv run python scripts/transcribe_worklist.py --run
 
@@ -329,7 +329,7 @@ Required in `.env`:
 
 | Variable | Purpose |
 |----------|---------|
-| `HUGGINGFACE_TOKEN` | WhisperX speaker diarization |
+| `HUGGINGFACE_TOKEN` | Community-1 speaker diarization |
 | `COHERE_API_KEY` | Entity extraction (RAG) |
 | `CODA_API_TOKEN` | Coda session data |
 | `OLLAMA_MODEL` | Chat model (default: `gemma3:4b`) |
