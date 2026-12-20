@@ -80,7 +80,7 @@ python scripts/download_channel.py --transcripts --audio --video --cookies-from-
 
 > ⚠ **Cookie safety:** the downloader runs cookie-free by default. Never write
 > cookies into a tracked path and never commit `cookies.txt` — see the
-> cookie-safety note in `CLAUDE.md`.
+> cookie-safety note in `AGENTS.md`.
 
 ## `transcribe_missing.py`
 
