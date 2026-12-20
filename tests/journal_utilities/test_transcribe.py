@@ -1,32 +1,21 @@
 """Extended test suite for transcription service in journal_utilities."""
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
-# Requires the transcribe extra; skip cleanly when it is not installed.
-pytest.importorskip("whisperx")
-
 from journal_utilities.transcribe.transcribe import TranscriptionService
+
+BACKEND = "journal_utilities.transcribe.speaker_backend.SpeakerTranscriptionBackend"
 
 
 @pytest.fixture
 def transcription_service() -> TranscriptionService:
     """Set up a TranscriptionService instance with mocked models for testing."""
-    with (
-        patch("whisperx.load_model") as mock_load_model,
-        patch("whisperx.load_align_model") as mock_align_model,
-        patch("whisperx.diarize.DiarizationPipeline") as mock_diarize,
-    ):
-        mock_load_model.return_value = MagicMock()
-        mock_align_model.return_value = (MagicMock(), MagicMock())
-        mock_diarize.return_value = MagicMock()
-
-        service = TranscriptionService(
+    with patch(BACKEND):
+        return TranscriptionService(
             hf_token="test_token", device="cpu", batch_size=1, compute_type="int8"
         )
-
-    return service
 
 
 class TestOutputText:
@@ -179,37 +168,102 @@ class TestTranscriptionServiceInit:
 
     def test_initialization_stores_parameters(self) -> None:
         """Test that initialization stores all parameters."""
-        with (
-            patch("whisperx.load_model") as mock_load_model,
-            patch("whisperx.load_align_model") as mock_align_model,
-            patch("whisperx.diarize.DiarizationPipeline") as mock_diarize,
-        ):
-            mock_load_model.return_value = MagicMock()
-            mock_align_model.return_value = (MagicMock(), MagicMock())
-            mock_diarize.return_value = MagicMock()
-
+        with patch(BACKEND) as backend:
             service = TranscriptionService(
                 hf_token="my_token", device="cuda", batch_size=16, compute_type="float16"
             )
 
-            assert service.hf_token == "my_token"
-            assert service.device == "cuda"
-            assert service.batch_size == 16
-            assert service.compute_type == "float16"
+        assert service.hf_token == "my_token"
+        assert service.device == "cuda"
+        assert service.batch_size == 16
+        assert service.compute_type == "float16"
+        backend.assert_called_once_with("my_token", "cuda", "float16", None)
 
-    def test_initialization_loads_models(self) -> None:
-        """Test that initialization loads all required models."""
-        with (
-            patch("whisperx.load_model") as mock_load_model,
-            patch("whisperx.load_align_model") as mock_align_model,
-            patch("whisperx.diarize.DiarizationPipeline") as mock_diarize,
-        ):
-            mock_load_model.return_value = MagicMock()
-            mock_align_model.return_value = (MagicMock(), MagicMock())
-            mock_diarize.return_value = MagicMock()
+    def test_passes_local_diarization_model(self, tmp_path) -> None:
+        with patch(BACKEND) as backend:
+            TranscriptionService(None, "cpu", 1, "int8", diarization_model=tmp_path)
 
-            TranscriptionService(hf_token="token", device="cpu", batch_size=1, compute_type="int8")
+        backend.assert_called_once_with(None, "cpu", "int8", tmp_path)
 
-            mock_load_model.assert_called_once()
-            mock_align_model.assert_called_once()
-            mock_diarize.assert_called_once()
+
+def test_transcribe_writes_raw_and_simplified_results(tmp_path):
+    import json
+
+    with patch(BACKEND) as backend:
+        service = TranscriptionService(None, "cpu", 4, "int8")
+        segments = [
+            {
+                "text": "Hello, Journal.",
+                "start": 0.5,
+                "end": 1.0,
+                "speaker": "SPEAKER_00",
+                "words": [
+                    {"word": "Hello,", "start": 0.5, "end": 0.7, "speaker": "SPEAKER_00"},
+                    {"word": "Journal.", "start": 0.7, "end": 1.0, "speaker": "SPEAKER_00"},
+                ],
+            }
+        ]
+        backend.return_value.transcribe.return_value = segments
+        service.transcribe(str(tmp_path), "sample.wav")
+        backend.return_value.transcribe.assert_called_once_with("sample.wav", 4)
+
+    assert json.loads((tmp_path / "sample.json").read_text()) == segments
+    assert "words" not in json.loads((tmp_path / "sample.simple.json").read_text())[0]
+    assert (tmp_path / "sample.simple.txt").read_text() == "SPEAKER_00:\nHello, Journal."
+
+
+def test_speaker_assignment_uses_combined_overlap():
+    from journal_utilities.transcribe.speaker_backend import _add_speaker
+
+    item = {"start": 1.0, "end": 5.0}
+    _add_speaker(item, [(0.0, 2.0, "A"), (2.0, 3.5, "B"), (3.5, 6.0, "A")])
+    assert item["speaker"] == "A"
+
+    unaligned = {"word": "123!"}
+    _add_speaker(unaligned, [(0.0, 2.0, "A")])
+    assert unaligned == {"word": "123!"}
+
+
+async def test_database_records_new_backend_provenance(tmp_path):
+    from journal_utilities.transcribe.transcribe import transcribe_and_update
+
+    db = AsyncMock()
+    db.query.return_value = [{"id": "session:1", "transcribed": True}]
+    with patch(BACKEND) as backend:
+        backend.return_value.transcribe.return_value = []
+        service = TranscriptionService(None, "cpu", 1, "int8")
+        await transcribe_and_update(
+            service, db, {"id": "session:1", "filename": "sample.wav"}, tmp_path, tmp_path
+        )
+    statement = db.query.await_args.args[0]
+    assert "transcript_method: 'Faster Whisper + wav2vec2 + pyannote Community-1'" in statement
+
+
+def test_ffmpeg_failure_uses_session_recovery_exception(tmp_path):
+    from subprocess import CalledProcessError
+
+    pytest.importorskip("numpy")
+    from journal_utilities.transcribe.speaker_backend import _read_audio
+
+    with patch("journal_utilities.transcribe.speaker_backend.subprocess.run") as run:
+        run.side_effect = CalledProcessError(1, ["ffmpeg"])
+        with pytest.raises(RuntimeError, match="FFmpeg could not decode") as raised:
+            _read_audio(tmp_path / "invalid.wav")
+    assert raised.value.__cause__ is run.side_effect
+
+
+def test_speaker_turns_preserve_text_word_order_and_real_intervals():
+    from journal_utilities.transcribe.speaker_backend import _split_speaker_turns
+
+    text = "  Hello, Journal.  123 Goodbye! "
+    words = [
+        {"word": "Hello,", "start": 0.0, "end": 0.5, "speaker": "A"},
+        {"word": "Journal.", "start": 0.5, "end": 1.0, "speaker": "A"},
+        {"word": "123"},
+        {"word": "Goodbye!", "start": 2.0, "end": 2.5, "speaker": "B"},
+    ]
+    turns = _split_speaker_turns({"text": text, "words": words})
+    assert [turn["speaker"] for turn in turns] == ["A", "B"]
+    assert "".join(turn["text"] for turn in turns) == text
+    assert [word for turn in turns for word in turn["words"]] == words
+    assert [(turn["start"], turn["end"]) for turn in turns] == [(0.0, 1.0), (2.0, 2.5)]
