@@ -18,4 +18,4 @@ Module and workflow guides for Journal-Utilities. Start at [`README.md`](README.
   `uv run python run.py gate report`.
 
 ## Parent
-Repo root: [`../README.md`](../README.md) · [`../AGENTS.md`](../AGENTS.md) · [`../CLAUDE.md`](../CLAUDE.md).
+Repo root: [`../README.md`](../README.md) · [`../AGENTS.md`](../AGENTS.md).
