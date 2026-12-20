@@ -1,7 +1,7 @@
 # Journal Refactor — Readiness & Pipeline State
 
 Preparation status for the ActiveInferenceJournal v2 refactor + mega-push. Read with
-[`JOURNAL_SCHEMA.md`](../reference/JOURNAL_SCHEMA.md) (target schema) and the repo `CLAUDE.md`.
+[`JOURNAL_SCHEMA.md`](../reference/JOURNAL_SCHEMA.md) (target schema) and the repo `AGENTS.md`.
 
 _Last validated: 2026-06-29._
 

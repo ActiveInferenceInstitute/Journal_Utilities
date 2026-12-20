@@ -229,3 +229,7 @@ Required in `.env` (copy from `.env.example`):
 | `interface` | `uv pip install -e ".[interface]"` | FastAPI, uvicorn, httpx |
 | `export` | `uv pip install -e ".[export]"` | fpdf2 for PDF export |
 | `dev` | `uv pip install -e ".[dev]"` | Testing, linting, type checking |
+
+## Downloader credential handling
+
+The standard downloader run is cookie-free. Never write `cookies.txt` to a tracked path or commit it. Keep any authorized session material outside the repository. When investigating downloader behavior, reproduce with public fixture inputs before using a live source. [scripts/README.md](scripts/README.md) records the available entry points.
