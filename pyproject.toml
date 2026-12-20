@@ -23,9 +23,20 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# WhisperX (torch + diarization) — the heavy GPU transcription stack
+# Speaker-labelled transcription uses native wheels for Python 3.12–3.14.
+# The independent MLX extra retains its own interpreter support.
 transcribe = [
-    "whisperx @ git+https://github.com/m-bain/whisperX.git",
+    "faster-whisper==1.2.1; python_version < '3.15'",
+    "ctranslate2==4.9.4; python_version < '3.15'",
+    "numpy>=2.1; python_version < '3.15'",
+    "pyannote-audio==4.2.0; python_version < '3.15'",
+    "torch==2.13.0+cu126; python_version < '3.15' and sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "torch==2.13.0+cpu; python_version < '3.15' and sys_platform == 'linux' and platform_machine == 'aarch64'",
+    "torch==2.13.0; python_version < '3.15' and (sys_platform != 'linux' or (platform_machine != 'x86_64' and platform_machine != 'aarch64'))",
+    "torchaudio==2.11.0+cu126; python_version < '3.15' and sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "torchcodec==0.17.0+cu126; python_version < '3.15' and sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "torchaudio==2.11.1; python_version < '3.15' and (sys_platform != 'linux' or platform_machine != 'x86_64')",
+    "torchcodec==1.0.0; python_version < '3.15' and (sys_platform != 'linux' or platform_machine != 'x86_64')",
 ]
 # Entity extraction / JournalRAG
 rag = [
@@ -75,6 +86,47 @@ dev = [
     "ruff>=0.2.0",
 ]
 
+[tool.uv]
+constraint-dependencies = [
+    "torch>=2.13.0",
+    "torch==2.15.0; python_version >= '3.15'",
+    "onnxruntime==1.32.0; python_version < '3.15'",
+    "av>=19.1.0; python_version < '3.15'",
+    "numpy>=2.3.5; python_version == '3.14'",
+    "pandas>=2.3.3; python_version == '3.14'",
+    "numpy>=2.5.5; python_version >= '3.15'",
+    "scipy>=1.18.1; python_version >= '3.15'",
+    "tiktoken>=0.14.0; python_version >= '3.15'",
+    "regex>=2026.12.10; python_version >= '3.15'",
+    "numba>=0.68.1; python_version >= '3.15'",
+    "mlx==0.32.5; python_version >= '3.15'",
+]
+
+[tool.uv.sources]
+torch = [
+    { index = "torch-cpu", marker = "sys_platform == 'linux' and platform_machine == 'aarch64'" },
+    { index = "torch-cu126", marker = "sys_platform == 'linux' and platform_machine == 'x86_64' and python_version < '3.15'" },
+]
+
+torchaudio = [
+    { index = "torch-cpu", marker = "sys_platform == 'linux' and platform_machine == 'aarch64'" },
+    { index = "torch-cu126", marker = "sys_platform == 'linux' and platform_machine == 'x86_64'" },
+]
+torchcodec = [
+    { index = "torch-cpu", marker = "sys_platform == 'linux' and platform_machine == 'aarch64'" },
+    { index = "torch-cu126", marker = "sys_platform == 'linux' and platform_machine == 'x86_64'" },
+]
+
+[[tool.uv.index]]
+name = "torch-cu126"
+url = "https://download.pytorch.org/whl/cu126"
+explicit = true
+
+[[tool.uv.index]]
+name = "torch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
 [tool.ruff]
 line-length = 100
 target-version = "py312"
@@ -110,7 +162,7 @@ ignore = ["E501", "UP042"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["ANN", "E402"]
-# Legacy, untyped WhisperX orchestration module (GPU, heavy deps); annotating
+# Legacy, untyped transcription orchestration module (GPU, heavy deps); annotating
 # it is a dedicated refactor, not part of a lint-gate enforcement pass.
 "src/journal_utilities/transcribe/transcribe.py" = ["ANN"]
 
@@ -144,14 +196,14 @@ disallow_untyped_defs = true
 # modules); high-value strict checks (no-any-return, union-attr, no-untyped-def,
 # operator) remain enabled.
 disallow_any_generics = false
-# Third-party SDKs (pyytdata, mlx_whisper, cohere, whisperx) ship without
+# Third-party SDKs (pyytdata, mlx_whisper, cohere) ship without
 # stubs; typing them is out of our control, so don't fail the gate on their
 # missing stubs. surrealdb is typed (py.typed) since the 3.x migration.
 disable_error_code = ["import-untyped", "import-not-found"]
 
 [[tool.mypy.overrides]]
 # Legacy, untyped modules that call third-party SDKs without stubs/tight types
-# (Cohere v2 client) or are fundamentally untyped GPU orchestration. Annotating
+# (Cohere v2 client) or are fundamentally untyped transcription orchestration. Annotating
 # them is a dedicated refactor; keep the gate green everywhere else meanwhile.
 module = [
     "journal_utilities.transcribe.transcribe",

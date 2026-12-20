@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Transcribe missing journal items with WhisperX + speaker diarization —
+Transcribe missing journal items with speaker diarization —
 journal-driven, no database.
 
 The worklist is derived from the journal repo exactly like
@@ -188,7 +188,7 @@ def main() -> int:
         "--work-dir",
         type=Path,
         default=REPO / "data/output/whisperx",
-        help="cache for WAVs and per-video WhisperX outputs",
+        help="cache for WAVs and per-video transcription outputs",
     )
     parser.add_argument("--run", action="store_true", help="transcribe (default: dry-run plan)")
     parser.add_argument(
@@ -201,6 +201,11 @@ def main() -> int:
     parser.add_argument("--batch-size", type=int, default=48)
     parser.add_argument(
         "--compute-type", default="float16", help="float16, or int8 if low on GPU memory"
+    )
+    parser.add_argument(
+        "--diarization-model",
+        type=Path,
+        help="local Community-1 model directory in place of downloading from Hugging Face",
     )
     args = parser.parse_args()
 
@@ -248,27 +253,13 @@ def main() -> int:
     load_dotenv(REPO / ".env")
 
     hf_token = os.getenv("HF_TOKEN") or os.getenv("HUGGINGFACE_TOKEN")
-    if not hf_token:
-        logger.error("HF_TOKEN/HUGGINGFACE_TOKEN missing from .env — required for diarization")
+    if not hf_token and args.diarization_model is None:
+        logger.error("set HF_TOKEN/HUGGINGFACE_TOKEN or use --diarization-model")
         return 1
 
     args.work_dir.mkdir(parents=True, exist_ok=True)
     wav_dir = args.work_dir / "wav"
     wav_dir.mkdir(exist_ok=True)
-
-    # ctranslate2 dlopens cuDNN by soname; pip-installed nvidia wheels are not
-    # on the loader path, so preload them (RTLD_GLOBAL) or the whisper encoder
-    # aborts with "Unable to load libcudnn_cnn.so.9".
-    import ctypes
-    import site
-
-    for sp in site.getsitepackages():
-        for pattern in ("nvidia/cublas/lib/libcublas*.so*", "nvidia/cudnn/lib/libcudnn*.so.9"):
-            for lib in sorted(Path(sp).glob(pattern)):
-                try:
-                    ctypes.CDLL(str(lib), mode=ctypes.RTLD_GLOBAL)
-                except OSError:
-                    pass
 
     # Heavy import deferred so dry runs work without GPU deps loaded.
     from journal_utilities.transcribe.transcribe import TranscriptionService
@@ -289,9 +280,15 @@ def main() -> int:
                     return int(failed)
                 wav = download_wav(vid, wav_dir)
                 if service is None:
-                    logger.info("loading WhisperX models (%s, %s)", args.device, args.compute_type)
+                    logger.info(
+                        "loading transcription models (%s, %s)", args.device, args.compute_type
+                    )
                     service = TranscriptionService(
-                        hf_token, args.device, args.batch_size, args.compute_type
+                        hf_token,
+                        args.device,
+                        args.batch_size,
+                        args.compute_type,
+                        diarization_model=args.diarization_model,
                     )
                 logger.info("transcribing %s (%s)", vid, item["rel"])
                 service.transcribe(str(args.work_dir), str(wav))

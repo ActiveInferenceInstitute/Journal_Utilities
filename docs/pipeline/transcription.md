@@ -7,14 +7,14 @@ The Transcription module (`src/journal_utilities/transcribe/`) provides two dist
 | Engine | File | Hardware | Features |
 | :--- | :--- | :--- | :--- |
 | **MLX-Whisper** | `transcriber.py` | Apple Silicon (M1/M2/M3) | Local plain text without word timestamps |
-| **WhisperX** | `transcribe.py` | NVIDIA GPU (CUDA) | Speaker diarization, word-level alignment, batching |
+| **Speaker transcription** | `transcribe.py` | Apple Silicon CPU or Linux x86-64 CUDA | Speaker diarization, word-level alignment, batching |
 
 ### Choose the dependency profile
 
 | Operation | Required extras | First optional import |
 | :--- | :--- | :--- |
 | Inspect a worklist or import the service definition | None for the transcription engines | Neither engine loads during module import |
-| Run a file worklist with WhisperX | `transcribe` | Constructing `TranscriptionService` loads WhisperX |
+| Run a speaker-labeled file worklist | `transcribe` | Constructing `TranscriptionService` loads the inference backend |
 | Query pending sessions in SurrealDB and transcribe | `rag` and `transcribe` | `process_untranscribed_sessions` checks the database client before loading models |
 | Run the local Apple Silicon engine | `transcribe-local` | MLX uses a separate package and runtime |
 
@@ -23,14 +23,11 @@ The file worklist does not open a database. The database workflow uses the
 does not supply that client. The isolated import tests run with site packages
 disabled and exercise each dependency boundary without credentials or audio.
 
-The [optional transcription upgrade](https://github.com/ActiveInferenceInstitute/Journal_Utilities/issues/74)
-is still open. Both transcription extras currently resolve Torch through their
-own dependency graphs. Review each graph and the target platform before use.
-For a parent update, compare the diarization constructor and its default
-speaker model with the locked source. The current service passes `use_auth_token`
-and `device`. A constructor expecting `token` instead requires an adapter change
-and a new end-to-end smoke test. Passing import checks alone establishes no
-model, accelerator or package compatibility.
+The speaker transcription profile uses released Faster Whisper, CTranslate2,
+Torch, TorchAudio, TorchCodec and pyannote.audio packages. Its locked Python
+range is 3.12–3.14. ONNX Runtime currently bounds the supported Faster Whisper
+ABI. The core and Apple Silicon MLX profile keep their independent Python
+support.
 
 ## 1. Local Transcription (MLX-Whisper)
 
@@ -61,7 +58,7 @@ before transcription. Omitting the limit selects every eligible file.
     3. Transcribes missing files using `mlx_whisper.transcribe()`.
     4. Saves result as plaintext.
 
-## 2. GPU Transcription (WhisperX)
+## 2. Speaker Transcription
 
 Designed for production-grade transcription with speaker identification (diarization)
 and word-level alignment. Journal transcripts produced here follow the raw-vs-derived
@@ -70,21 +67,26 @@ only in `metadata.json` `parts[].speakers` (see [`JOURNAL_SCHEMA.md`](../referen
 
 ### Requirements
 
-- NVIDIA GPU with CUDA 12+
-- HuggingFace Token (for `pyannote/speaker-diarization-3.1`)
+- Python 3.12–3.14 and FFmpeg
+- Apple Silicon with macOS 14 or newer for CPU inference, or Linux x86-64 with
+  an NVIDIA driver supporting CUDA 12.6 for the locked CUDA profile
+- Access to [Community-1](https://huggingface.co/pyannote/speaker-diarization-community-1)
+  through a Hugging Face token or a local copy of that model directory
 
-### Usage (GPU)
+The Linux x86-64 profile selects the CUDA 12.6 builds of Torch, TorchAudio
+and TorchCodec from the official PyTorch index. The Linux ARM64 lock selects
+their CPU builds.
 
-The journal workflow is driven by `scripts/transcribe_worklist.py` (GPU, resumable,
-dry-run plan by default; add `--run` to transcribe):
+The journal workflow is resumable and defaults to a dry-run plan.
 
-```bash
-# Plan which items still need WhisperX + diarization (dry run)
-uv run python scripts/transcribe_worklist.py
-
-# Run WhisperX transcription + diarization for items missing transcripts
-uv run python scripts/transcribe_worklist.py --run
+```sh
+uv run --frozen python scripts/transcribe_worklist.py
+uv run --frozen --python 3.14 --extra transcribe python scripts/transcribe_worklist.py --run
 ```
+
+For CPU, append `--device cpu --compute-type int8`. For local diarization
+weights, append `--diarization-model /path/to/community-1`. The local model
+directory must contain its configuration and original checkpoint files.
 
 (`make transcribe` runs the **local** `mlx-whisper` pipeline instead —
 `scripts/transcribe_missing.py` — see "Local Transcription" above.)
@@ -104,7 +106,7 @@ uv run --frozen python scripts/transcribe_worklist.py --journal ../review --work
 
 The first command inspects the missing-item worklist. The second assembles
 complete items in the review checkout. Neither command downloads audio,
-reads model credentials or initializes WhisperX. Both retain the ordinary
+reads model credentials or initializes inference. Both retain the ordinary
 exclusions for private, duplicate and future items. The command returns
 a nonzero exit if a required cache is absent or inconsistent. A partial
 multipart item is withheld while other complete items can still be written.
@@ -126,16 +128,18 @@ timings and actual device execution need their own evidence.
 
 ### Architecture (`transcribe.py`)
 
-The `TranscriptionService` class orchestrates a complex pipeline:
+`TranscriptionService` preserves the existing raw and simplified output files.
+FFmpeg decodes a mono 16 kHz waveform. Faster Whisper batches English speech
+recognition with the standard `large-v3` model. TorchAudio's English wav2vec2
+checkpoint and CTC alignment assign word intervals and scores. Community-1
+assigns speakers by overlap with those intervals. Speaker changes in the
+aligned words remain visible in the simplified files. Unalignable words
+retain their text. On macOS, the service uses one persistent recognition worker so
+PyAV and TorchCodec load their FFmpeg libraries into separate processes.
 
-1. **Transcription**: `whisperx.load_model("large-v3")` converts audio to text.
-2. **Alignment**: Aligns inaccurate Whisper timestamps using a wav2vec2 model.
-3. **Diarization**: Uses `pyannote.audio` to identify "Speaker A", "Speaker B", etc.
-4. **Assignment**: Assigns speakers to word segments.
-5. **Output**:
-    - `.json`: Full Word-level data with timestamps and speakers.
-    - `.simple.json`: Simplified segment list.
-    - `.txt`: Human-readable transcript with speaker labels.
+- `.json` contains the full segment and word data.
+- `.simple.json` contains the simplified segment list.
+- `.simple.txt` contains the speaker-labeled transcript.
 
 ### Configuration
 
