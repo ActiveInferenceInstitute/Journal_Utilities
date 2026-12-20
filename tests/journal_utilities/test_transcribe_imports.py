@@ -22,8 +22,16 @@ from journal_utilities.transcribe.transcribe import (
     ("operation", "missing"),
     [
         ("", ""),
-        ("TranscriptionService(None, 'cpu', 1, 'int8')", "whisperx"),
-        ("asyncio.run(process_untranscribed_sessions(*([None] * 11)))", "surrealdb"),
+        (
+            "TranscriptionService(None, 'cpu', 1, 'int8')",
+            "No module named 'torch'"
+            if sys.version_info < (3, 15)
+            else "Speaker transcription requires the transcribe extra on Python 3.12–3.14",
+        ),
+        (
+            "asyncio.run(process_untranscribed_sessions(*([None] * 11)))",
+            "No module named 'surrealdb'",
+        ),
     ],
 )
 def test_optional_dependencies_are_loaded_only_on_use(operation: str, missing: str) -> None:
@@ -37,7 +45,7 @@ def test_optional_dependencies_are_loaded_only_on_use(operation: str, missing: s
     )
     if missing:
         assert result.returncode != 0
-        assert f"No module named '{missing}'" in result.stderr
+        assert missing in result.stderr
     else:
         assert result.returncode == 0, result.stderr
 

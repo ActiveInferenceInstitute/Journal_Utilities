@@ -44,11 +44,11 @@ Controls the download step (`uv run python run.py download`). The standalone
 **Reserved — no current consumer.** The transcription scripts take their options as
 CLI flags instead: `scripts/transcribe_missing.py --max-files N` (local mlx-whisper)
 and `scripts/transcribe_worklist.py --batch-size N --compute-type float16` (GPU
-WhisperX). Engine/model defaults live in code; see `docs/pipeline/transcription.md`.
+the speaker transcription worklist). Engine/model defaults live in code; see `docs/pipeline/transcription.md`.
 
 | Key | Default | Description |
 | :--- | :--- | :--- |
-| `engine` | `mlx-whisper` | Transcription backend: `mlx-whisper` (Mac) or `whisperx` (GPU). |
+| `engine` | `mlx-whisper` | Transcription backend: `mlx-whisper` (Mac) or the legacy `whisperx` setting for speaker transcription. |
 | `model` | `mlx-community/whisper-large-v3-turbo` | Model ID (HuggingFace repo or local path). |
 | `max_files` | `0` | Limit number of files to transcribe per run. |
 
@@ -111,7 +111,7 @@ modules below read the individual variables.
 
 | Variable | Used By | Purpose |
 | :--- | :--- | :--- |
-| `HUGGINGFACE_TOKEN` / `HF_TOKEN` | WhisperX (`transcribe_worklist.py`, legacy `transcribe.py`) | Speaker diarization models. |
+| `HUGGINGFACE_TOKEN` / `HF_TOKEN` | Speaker transcription (`transcribe_worklist.py`, `transcribe.py`) | Community-1 diarization. |
 | `CODA_API_TOKEN` | `make fetch-coda` | Coda session data. |
 | `COHERE_API_KEY` | `journal_utilities.rag` | Entity extraction. |
 | `COHERE_MODEL` | `journal_utilities.rag` | Cohere model (default `command-a-03-2025`). |
