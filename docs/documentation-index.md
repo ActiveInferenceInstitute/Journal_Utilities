@@ -21,7 +21,7 @@ from it.
 - [`youtube.md`](pipeline/youtube.md) — enumeration (`youtube/channel.py`), guarded write path, quota, OAuth ownership
 - [`youtube-captions.md`](pipeline/youtube-captions.md) — English WhisperX caption preparation and reviewed uploads
 - [`youtube_download.md`](pipeline/youtube_download.md) — `yt-dlp` download engine (`download/downloader.py`)
-- [`transcription.md`](pipeline/transcription.md) — local Whisper (`mlx-whisper`) and WhisperX
+- [`transcription.md`](pipeline/transcription.md) — Apple Silicon MLX, speaker transcription and model provenance
 - [`translation.md`](pipeline/translation.md) — hosted OpenRouter subtitle translation
 - [`data.md`](reference/data.md) — data layout, manifests, SurrealDB store
 - [`rag.md`](operations/rag.md) — Cohere extraction into the SurrealDB graph

@@ -7,12 +7,14 @@ merged is public. Please read this whole page before opening a PR.
 ## Dev setup
 
 ```bash
-uv sync --all-extras
+uv sync --frozen --extra rag --extra interface --extra export --extra youtube --dev
 cp .env.example .env   # fill in real values; never commit .env
 ```
 
-Python 3.12+ and [`uv`](https://docs.astral.sh/uv/) are required. All commands
-below are run from the repo root.
+Run commands from the repository root with Python 3.12+ and
+[`uv`](https://docs.astral.sh/uv/). `make install-dev` installs the same gate
+environment. Select a [transcription profile](docs/pipeline/transcription.md)
+only for inference. Each engine has its own platform and Python requirements.
 
 ## What belongs where
 
@@ -31,7 +33,7 @@ it in `docs/reference/configuration.md` and `config.ini`. Stale docs are bugs he
 ## Gate workflow (run before pushing)
 
 ```bash
-uv sync --frozen --extra rag --extra interface --extra export --dev
+make install-dev
 uv run python run.py gate              # lint, format, types, tests, docs, gnn
 ```
 

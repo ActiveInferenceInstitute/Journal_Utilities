@@ -1,6 +1,6 @@
 # Journal Utilities - Transcription Pipeline
 
-WhisperX-based local transcription pipeline, YouTube download and export tools for Active Inference Journal videos.
+Transcription, YouTube download and export tools for Active Inference Journal videos.
 
 ## Overview
 
@@ -9,7 +9,7 @@ This package handles the complete transcription workflow:
 1. **Import** — Fetch session data from Coda API and import to SurrealDB
 2. **Download** — Download transcripts, audio, and video from YouTube
 3. **Metadata** — Enrich with YouTube metadata via API
-4. **Transcribe** — Local WhisperX transcription with speaker diarization
+4. **Transcribe** — Apple Silicon MLX or speaker transcription with word alignment
 5. **RAG** — Entity extraction and graph construction (Cohere)
 6. **Export** — Batch-export transcripts to plaintext, PDF, Markdown, JSON, HTML
 7. **Interface** — Search and browse transcripts
@@ -152,24 +152,29 @@ results = export_transcripts(
 
 ## Transcription Engines
 
+Select the [locked profile and model files](../../docs/pipeline/transcription.md)
+for your platform before running either example.
+
 ### `transcribe/transcriber.py` (Local Whisper)
 
 ```python
+from pathlib import Path
+
 from journal_utilities.transcribe.transcriber import transcribe_audio
 
 result = transcribe_audio(
-    audio_path="video.mp3",
-    output_dir="transcripts/",
+    audio_path=Path("video.mp3"),
+    output_dir=Path("transcripts"),
     model="mlx-community/whisper-large-v3-turbo"
 )
 ```
 
-### `transcribe/transcribe.py` (WhisperX)
+### `transcribe/transcribe.py` (Speaker transcription)
 
 ```python
 from journal_utilities.transcribe.transcribe import TranscriptionService
 
-service = TranscriptionService(hf_token, device="cuda", batch_size=48)
+service = TranscriptionService(hf_token, device="cuda", batch_size=48, compute_type="float16")
 service.transcribe(output_dir, audio_file)
 ```
 
@@ -177,8 +182,8 @@ service.transcribe(output_dir, audio_file)
 
 ## Requirements
 
-- **Python 3.12+**
-- **Hugging Face Token** — For pyannote speaker diarization models
+- **Python 3.12+** for the base package, 3.12–3.14 for speaker transcription
+- **Community-1** via a local directory or a Hugging Face token for speaker diarization
 - **YouTube API Key** — For metadata fetching
 - **Coda API Token** — For session data
 - **SurrealDB** — Running database instance

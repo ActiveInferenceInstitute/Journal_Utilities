@@ -1,12 +1,14 @@
 # Transcription Module
 
-The Transcription module (`src/journal_utilities/transcribe/`) provides two distinct engines for converting audio to text, optimized for different hardware architectures.
+Use MLX to fill missing plain text on Apple Silicon. Use the speaker pipeline
+when the journal needs word timings and diarization. Both live in
+[`src/journal_utilities/transcribe/`](../../src/journal_utilities/transcribe/README.md).
 
 ## Architecture
 
 | Engine | File | Hardware | Features |
 | :--- | :--- | :--- | :--- |
-| **MLX-Whisper** | `transcriber.py` | Apple Silicon (M1/M2/M3) | Local plain text without word timestamps |
+| **MLX-Whisper** | `transcriber.py` | Apple Silicon | Local plain text without word timestamps |
 | **Speaker transcription** | `transcribe.py` | Apple Silicon CPU or Linux x86-64 CUDA | Speaker diarization, word-level alignment, batching |
 
 ### Choose the dependency profile
@@ -23,11 +25,50 @@ The file worklist does not open a database. The database workflow uses the
 does not supply that client. The isolated import tests run with site packages
 disabled and exercise each dependency boundary without credentials or audio.
 
-The speaker transcription profile uses released Faster Whisper, CTranslate2,
-Torch, TorchAudio, TorchCodec and pyannote.audio packages. Its locked Python
-range is 3.12–3.14. ONNX Runtime currently bounds the supported Faster Whisper
-ABI. The core and Apple Silicon MLX profile keep their independent Python
-support.
+Install with `uv` from the repository root to use the indexes in
+[`pyproject.toml`](../../pyproject.toml) and hashes in [`uv.lock`](../../uv.lock).
+The base install and [development environment](../RUN_GUIDE.md#environment)
+omit both engines. Each inference command below selects its own extra.
+
+| Extra | CPython | Target | Locked Torch / TorchAudio / TorchCodec |
+| --- | --- | --- | --- |
+| `transcribe` | 3.12–3.14 | macOS 14+ on Apple Silicon, CPU | PyPI 2.13.0 / 2.11.1 / 1.0.0 |
+| `transcribe` | 3.12–3.14 | Linux x86-64, CUDA 12.6 | [cu126](https://download.pytorch.org/whl/cu126) 2.13.0 / 2.11.0 / 0.17.0 |
+| `transcribe` | 3.12–3.14 | Linux ARM64, CPU wheels | [cpu](https://download.pytorch.org/whl/cpu) 2.13.0 / 2.11.1 / 1.0.0 |
+| `transcribe-local` | 3.12–3.14 / 3.15 | macOS 14+ on Apple Silicon | PyPI Torch 2.13.0 / 2.15.0 respectively, without TorchAudio or TorchCodec |
+
+The speaker pipeline uses Faster Whisper, CTranslate2 and pyannote.audio.
+Neither engine requires WhisperX or TorchVision. ONNX Runtime limits the
+speaker backend to Python 3.12–3.14. On 3.15, `transcribe` selects only base
+dependencies. Outside Apple Silicon macOS, `transcribe-local` also selects
+only base dependencies. The installer selects wheels by OS and architecture.
+The `--device` option controls inference.
+
+The [profile tests](../../tests/journal_utilities/test_transcription_profiles.py)
+evaluate the frozen dependency markers offline. [PR #109](https://github.com/ActiveInferenceInstitute/Journal_Utilities/pull/109)
+reports speaker inference on Apple Silicon CPU and a Linux NVIDIA T4 with
+synthetic audio. The Linux ARM64 row describes wheel selection only.
+
+For a runtime check use a short, approved public or synthetic recording in
+a fresh output directory. Verify nonempty text and skip-existing behavior for MLX.
+For speaker transcription verify the device, finite ordered word intervals,
+the expected speaker changes and agreement across all three outputs.
+
+### Model provenance
+
+The lock covers Python packages. Record the model publisher, exact revision,
+configuration and checkpoint SHA-256 digests separately. Verify them against
+the trusted source before loading. Retain the audio digest, lock digest,
+Python version, device and compute type with each result. Keep tokens, model
+files and test audio outside the repository.
+
+The MLX command accepts a verified model directory via `--model`. The speaker
+pipeline can fetch Faster Whisper `large-v3`, TorchAudio's
+`WAV2VEC2_ASR_BASE_960H` and pyannote Community-1 independently.
+`--diarization-model` supplies only the Community-1 directory. A fresh run
+can still download recognition and alignment weights and missing audio.
+Use [offline cache replay](#offline-cache-replay) to assemble existing results
+without loading any model.
 
 ## 1. Local Transcription (MLX-Whisper)
 
@@ -39,8 +80,9 @@ Designed for local development on macOS. It serves as a fallback when YouTube ca
 # Preview with site packages disabled. No model or download is needed.
 python3 -I -S scripts/transcribe_missing.py --dry-run --max-files 5
 
-# Only after reviewing the locked transcribe-local profile and model source
-uv run --frozen --extra transcribe-local python scripts/transcribe_missing.py --max-files 5
+# Supply a verified local model or omit --model to use the default Hub model.
+uv run --frozen --extra transcribe-local python scripts/transcribe_missing.py \
+    --model /path/to/verified-mlx-model --max-files 5
 ```
 
 The preview and the batch select the first five eligible paths in filename
@@ -60,9 +102,8 @@ before transcription. Omitting the limit selects every eligible file.
 
 ## 2. Speaker Transcription
 
-Designed for production-grade transcription with speaker identification (diarization)
-and word-level alignment. Journal transcripts produced here follow the raw-vs-derived
-design — `transcript.json` keeps machine `SPEAKER_NN` labels forever; human names live
+The speaker pipeline assigns anonymous labels and aligns English words.
+`transcript.json` preserves machine `SPEAKER_NN` labels. Human names live
 only in `metadata.json` `parts[].speakers` (see [`JOURNAL_SCHEMA.md`](../reference/JOURNAL_SCHEMA.md)).
 
 ### Requirements
@@ -73,23 +114,23 @@ only in `metadata.json` `parts[].speakers` (see [`JOURNAL_SCHEMA.md`](../referen
 - Access to [Community-1](https://huggingface.co/pyannote/speaker-diarization-community-1)
   through a Hugging Face token or a local copy of that model directory
 
-The Linux x86-64 profile selects the CUDA 12.6 builds of Torch, TorchAudio
-and TorchCodec from the official PyTorch index. The Linux ARM64 lock selects
-their CPU builds.
-
-The journal workflow is resumable and defaults to a dry-run plan.
+The journal workflow is resumable and defaults to a dry-run plan. Use the
+same journal and cache paths for both commands. The run command writes
+complete items to that checkout.
 
 ```sh
-uv run --frozen python scripts/transcribe_worklist.py
-uv run --frozen --python 3.14 --extra transcribe python scripts/transcribe_worklist.py --run
+uv run --frozen python scripts/transcribe_worklist.py \
+    --journal /path/to/review --work-dir /path/to/fresh-cache
+uv run --frozen --python 3.14 --extra transcribe python scripts/transcribe_worklist.py \
+    --journal /path/to/review --work-dir /path/to/fresh-cache --run --max-videos 1
 ```
 
 For CPU, append `--device cpu --compute-type int8`. For local diarization
 weights, append `--diarization-model /path/to/community-1`. The local model
 directory must contain its configuration and original checkpoint files.
 
-(`make transcribe` runs the **local** `mlx-whisper` pipeline instead —
-`scripts/transcribe_missing.py` — see "Local Transcription" above.)
+`make transcribe` runs the [local MLX pipeline](#1-local-transcription-mlx-whisper)
+on Apple Silicon.
 
 ### Offline cache replay
 
@@ -143,10 +184,12 @@ PyAV and TorchCodec load their FFmpeg libraries into separate processes.
 
 ### Configuration
 
-Environment variables controls behavior:
+The worklist accepts the following options. The `[transcribe]` section in
+[`config.ini`](../../config.ini) is reserved.
 
-| Variable | Description | Default |
+| Option | Purpose | Default |
 | :--- | :--- | :--- |
-| `HF_TOKEN` | HuggingFace Access Token | Required |
-| `BATCH_SIZE` | GPU inference batch size | `48` |
-| `COMPUTE_TYPE` | Precision (`float16`, `int8`) | `float16` |
+| `--diarization-model` | Verified local Community-1 directory | Hub access with `HF_TOKEN`, falling back to `HUGGINGFACE_TOKEN` |
+| `--device` | Inference device | `cuda` |
+| `--batch-size` | Recognition batch size | `48` |
+| `--compute-type` | Recognition precision | `float16`, use `int8` on CPU |

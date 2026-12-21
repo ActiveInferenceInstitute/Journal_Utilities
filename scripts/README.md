@@ -63,8 +63,9 @@ python scripts/download_channel.py --help
 # Download transcripts only (fastest)
 python scripts/download_channel.py --transcripts --resume
 
-# Download transcripts + audio + local Whisper fallback
-python scripts/download_channel.py --transcripts --audio --resume --transcribe-missing
+# Download transcripts and audio with the Apple Silicon MLX fallback
+uv run --frozen --extra transcribe-local python scripts/download_channel.py \
+    --transcripts --audio --resume --transcribe-missing
 
 # Full download with cookies for rate limiting
 python scripts/download_channel.py --transcripts --audio --video --cookies-from-browser chrome
@@ -108,16 +109,18 @@ diarization for items that need it (dry-run plan by default; add `--run`).
 ### Usage — transcribe_worklist
 
 ```bash
-uv run python scripts/transcribe_worklist.py            # plan (dry run)
-uv run python scripts/transcribe_worklist.py --run      # transcribe + diarize
-uv run python scripts/transcribe_worklist.py --run --max-videos 20 \
-    --batch-size 48 --compute-type float16              # bounded run
+uv run --frozen python scripts/transcribe_worklist.py   # plan (dry run)
+uv run --frozen --python 3.14 --extra transcribe python scripts/transcribe_worklist.py \
+    --run --max-videos 20 --batch-size 48 --compute-type float16
 
 # Options: --journal <path>, --work-dir (default data/output/whisperx),
 #          --device (default cuda)
 ```
 
-Requires `HF_TOKEN` (or `HUGGINGFACE_TOKEN`) in `.env` for diarization models.
+The run command selects CUDA. For CPU inference, use `--device cpu --compute-type int8`.
+Choose a [supported profile and verified weights](../docs/pipeline/transcription.md).
+For Community-1, set `HF_TOKEN` or `HUGGINGFACE_TOKEN` for Hub access, or supply
+`--diarization-model /path/to/community-1` for local weights.
 Use `--cached-only` to check saved text and segments without loading
 a model or reading credentials. Add `--run` to assemble verified pairs.
 Missing or inconsistent items produce a nonzero exit. See the
