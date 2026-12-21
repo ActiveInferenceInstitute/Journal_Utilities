@@ -41,16 +41,16 @@ Controls the download step (`uv run python run.py download`). The standalone
 
 ### `[transcribe]`
 
-**Reserved — no current consumer.** The transcription scripts take their options as
-CLI flags instead: `scripts/transcribe_missing.py --max-files N` (local mlx-whisper)
-and `scripts/transcribe_worklist.py --batch-size N --compute-type float16` (GPU
-the speaker transcription worklist). Engine/model defaults live in code; see `docs/pipeline/transcription.md`.
+**Reserved.** The scripts read CLI flags. Use `scripts/transcribe_missing.py --max-files N`
+for Apple Silicon MLX or `scripts/transcribe_worklist.py --batch-size N` for
+[speaker transcription](../pipeline/transcription.md). The worklist defaults to CUDA.
+Use `--device cpu --compute-type int8` for CPU inference.
 
 | Key | Default | Description |
 | :--- | :--- | :--- |
-| `engine` | `mlx-whisper` | Transcription backend: `mlx-whisper` (Mac) or the legacy `whisperx` setting for speaker transcription. |
+| `engine` | `mlx-whisper` | The selected script determines the engine. The legacy `whisperx` setting has no effect. |
 | `model` | `mlx-community/whisper-large-v3-turbo` | Model ID (HuggingFace repo or local path). |
-| `max_files` | `0` | Limit number of files to transcribe per run. |
+| `max_files` | `0` | Unused. The local CLI selects all missing files by default and none with `--max-files 0`. |
 
 ### `[export]`
 
@@ -111,7 +111,7 @@ modules below read the individual variables.
 
 | Variable | Used By | Purpose |
 | :--- | :--- | :--- |
-| `HUGGINGFACE_TOKEN` / `HF_TOKEN` | Speaker transcription (`transcribe_worklist.py`, `transcribe.py`) | Community-1 diarization. |
+| `HF_TOKEN` / `HUGGINGFACE_TOKEN` | Speaker transcription | The worklist checks these in order for Community-1 Hub access. A local `--diarization-model` needs neither. The database entry point reads only `HF_TOKEN`. |
 | `CODA_API_TOKEN` | `make fetch-coda` | Coda session data. |
 | `COHERE_API_KEY` | `journal_utilities.rag` | Entity extraction. |
 | `COHERE_MODEL` | `journal_utilities.rag` | Cohere model (default `command-a-03-2025`). |

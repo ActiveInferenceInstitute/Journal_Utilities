@@ -48,7 +48,7 @@ rag = [
     "surrealdb>=3.0.0",
 ]
 transcribe-local = [
-    "mlx-whisper>=0.4.0",
+    "mlx-whisper>=0.4.0; sys_platform == 'darwin' and platform_machine == 'arm64'",
 ]
 interface = [
     "fastapi>=0.115.0",
@@ -80,6 +80,7 @@ packages = ["src/journal_utilities"]
 dev = [
     "ipython>=9.6.0",
     "mypy>=1.8.0",
+    "packaging>=23.2",
     "pytest>=8.4.2",
     "pytest-asyncio>=1.2.0",
     "pytest-cov>=7.0.0",
