@@ -10,7 +10,7 @@ module- and workflow-level guides.
 | Doc | Covers |
 | --- | --- |
 | [`youtube_download.md`](pipeline/youtube_download.md) | Downloading transcripts/audio/video via `yt-dlp` (`download/downloader.py`). |
-| [`transcription.md`](pipeline/transcription.md) | Local Whisper (`mlx-whisper`) and WhisperX transcription. |
+| [`transcription.md`](pipeline/transcription.md) | Apple Silicon MLX, speaker transcription and model provenance. |
 | [`data.md`](reference/data.md) | Data layout, manifests, and the SurrealDB store. |
 | [`rag.md`](operations/rag.md) | Entity/relationship extraction (Cohere → SurrealDB graph). |
 | [`export.md`](pipeline/export.md) | Multi-format transcript export (plaintext/PDF/MD/JSON/HTML). |

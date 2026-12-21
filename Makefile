@@ -15,7 +15,7 @@ help:
 	@echo ""
 	@echo "Installation & Setup:"
 	@echo "  make install      - Install project dependencies"
-	@echo "  make install-dev  - Install project with dev dependencies"
+	@echo "  make install-dev  - Install the locked gate environment without transcription engines"
 	@echo "  make clean        - Clean up cache and temporary files"
 	@echo ""
 	@echo "Development:"
@@ -54,7 +54,7 @@ install:
 	uv sync
 
 install-dev:
-	uv sync --all-extras
+	uv sync --frozen --extra rag --extra interface --extra export --extra youtube --dev
 
 clean:
 	find . -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true
@@ -100,7 +100,7 @@ fetch-metadata:
 
 transcribe:
 	@echo "Starting local transcription pipeline..."
-	uv run python scripts/transcribe_missing.py
+	uv run --frozen --extra transcribe-local python scripts/transcribe_missing.py
 
 copy-to-journal:
 	@echo "The legacy database copy target is retired."

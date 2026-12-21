@@ -6,11 +6,11 @@ This directory contains the [journal_utilities package](journal_utilities/README
 
 **Unified Transcription, RAG, and Course Scaffolding Pipeline**
 
-Local transcription of YouTube videos using WhisperX, entity extraction via Cohere (RAG), playlist enumeration, and course scaffolding.
+Local transcription of YouTube videos, entity extraction via Cohere (RAG), playlist enumeration, and course scaffolding.
 
 - `data/` - Database and file organization
 - `download/` - YouTube transcript, audio, and video downloading
-- `transcribe/` - WhisperX (GPU) and MLX (Apple Silicon) transcription
+- `transcribe/` - Speaker transcription (CPU or CUDA) and MLX (Apple Silicon)
 - `rag/` - Entity extraction and graph construction
 - `export/` - Multi-format transcript export (plaintext, PDF, Markdown, JSON, HTML)
 - `interface/` - Transcription search and browsing
@@ -25,13 +25,14 @@ Local transcription of YouTube videos using WhisperX, entity extraction via Cohe
 graph TD
     Coda[Coda API] -->|JSON| SurrealDB
     YouTube[YouTube API] -->|Metadata| SurrealDB
-    MP4 -->|WAV| WhisperX
-    WhisperX -->|Transcripts| SurrealDB
+    MP4 -->|WAV| Speaker[Speaker transcription]
+    Speaker -->|Transcription status| SurrealDB
+    Speaker -->|Segments and text| Files[Transcript files]
     SurrealDB -->|Transcripts| Cohere[Cohere AI]
     Cohere -->|Entities| Graph[SurrealDB Graph]
     SurrealDB -->|Transcripts| Export[Export Module]
     Export -->|Plaintext/PDF/MD/JSON/HTML| Output[data/export/]
-    
+
     Playlists --> Enumerate
     Enumerate --> Download
     Download --> Scaffold
