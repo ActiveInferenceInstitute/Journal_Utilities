@@ -77,8 +77,8 @@ What needs network, credentials or a private checkout:
 
 - `run.py download` and channel enumeration need YouTube access via `yt-dlp`; the
   YouTube Data API helpers additionally need OAuth credentials and spend quota.
-- Transcription needs speaker transcription models (`HUGGINGFACE_TOKEN`) or Apple Silicon
-  `mlx-whisper`.
+- [Transcription](docs/pipeline/transcription.md) uses either an Apple Silicon
+  MLX model or the speaker pipeline with Community-1 access or local weights.
 - Entity extraction needs `COHERE_API_KEY` and a live SurrealDB; the web interface
   needs the `.[interface]` group and, for chat, a running Ollama.
 - Journal maintenance commands (`journal-check`, enrichment, repair, index
@@ -302,18 +302,20 @@ branch's no-audio/no-credentials boundary is inconsistent.
 
 Journal transcripts follow a **raw vs derived** design (see
 [`docs/reference/JOURNAL_SCHEMA.md`](docs/reference/JOURNAL_SCHEMA.md)): `transcript.json` is the
-immutable raw WhisperX diarization (`SPEAKER_NN` labels, never rewritten),
+immutable raw diarization (`SPEAKER_NN` labels, never rewritten),
 human speaker names live only in `metadata.json` `parts[].speakers`, and
 `transcript.txt` is regenerated from the two. Private/unlisted videos are
-never transcribed. All commands are dry-run by default.
+never transcribed. Review the [model sources and device options](docs/pipeline/transcription.md)
+before running inference. The example uses CUDA. For Apple Silicon CPU inference,
+append `--device cpu --compute-type int8` to the run command.
 
 ```bash
 # corpus status: diarized / captions-only / excluded / scheduled
 uv run python scripts/transcription_status.py
 
 # Speaker transcription for items missing transcripts (resumable)
-uv run python scripts/transcribe_worklist.py            # plan
-uv run python scripts/transcribe_worklist.py --run
+uv run --frozen python scripts/transcribe_worklist.py   # plan
+uv run --frozen --python 3.14 --extra transcribe python scripts/transcribe_worklist.py --run
 
 # identify speakers: timestamped YouTube links per SPEAKER_NN
 uv run python scripts/speaker_cues.py                   # items still needing names
@@ -325,11 +327,11 @@ uv run python scripts/apply_speaker_names.py --item <item> --apply
 
 ## 🔧 Environment
 
-Required in `.env`:
+Set the variables for the operations you use in `.env`.
 
 | Variable | Purpose |
 |----------|---------|
-| `HUGGINGFACE_TOKEN` | Community-1 speaker diarization |
+| `HUGGINGFACE_TOKEN` or `HF_TOKEN` | Worklist access to Community-1 when a local diarization directory is unavailable |
 | `COHERE_API_KEY` | Entity extraction (RAG) |
 | `CODA_API_TOKEN` | Coda session data |
 | `OLLAMA_MODEL` | Chat model (default: `gemma3:4b`) |

@@ -10,7 +10,7 @@ Transcription pipeline, playlist enumeration, and course scaffolding for Active 
 | --- | --- |
 | `data/database.py` | Database connection, audit trails |
 | `data/importer.py` | Session import with audit logging |
-| `transcribe/transcribe.py` | WhisperX transcription service (GPU) |
+| `transcribe/transcribe.py` | Speaker transcription service (CPU or CUDA) |
 | `transcribe/transcriber.py` | Local Whisper transcription (Apple Silicon) |
 | `youtube/playlist.py` | Playlist enumeration, manifest management |
 | `render/renderer.py` | Course scaffolding, module.md rendering |
@@ -25,10 +25,10 @@ Transcription pipeline, playlist enumeration, and course scaffolding for Active 
 
 ```bash
 # Channel Download (New)
-python scripts/download_channel.py --transcripts --audio --resume --transcribe-missing
+uv run --frozen --extra transcribe-local python scripts/download_channel.py --transcripts --audio --resume --transcribe-missing
 
 # Local Transcription (Standalone)
-python scripts/transcribe_missing.py
+uv run --frozen --extra transcribe-local python scripts/transcribe_missing.py
 
 # Legacy Operations (via Makefile)
 make fetch-coda        # Get Coda data

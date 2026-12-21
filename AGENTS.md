@@ -13,7 +13,7 @@ Journal-Utilities is a modular, config-driven system for processing the Active I
 | :--- | :--- | :--- | :--- |
 | **YouTube** | `src/journal_utilities/youtube/` | `channel.py`, `categorizer.py` | [docs/pipeline/youtube.md](docs/pipeline/youtube.md) |
 | **Download** | `src/journal_utilities/download/` | `downloader.py` | [docs/pipeline/youtube_download.md](docs/pipeline/youtube_download.md) |
-| **Transcription** | `src/journal_utilities/transcribe/` | `transcriber.py` (Mac), `transcribe.py` (GPU) | [docs/pipeline/transcription.md](docs/pipeline/transcription.md) |
+| **Transcription** | `src/journal_utilities/transcribe/` | `transcriber.py` (MLX), `transcribe.py` (CPU/CUDA) | [docs/pipeline/transcription.md](docs/pipeline/transcription.md) |
 | **Data** | `src/journal_utilities/data/` | `database.py`, `importer.py` | [docs/reference/data.md](docs/reference/data.md) |
 | **RAG** | `src/journal_utilities/rag/` | `main.py`, `extractors/` | [docs/operations/rag.md](docs/operations/rag.md) |
 | **Export** | `src/journal_utilities/export/` | `exporter.py` | [docs/pipeline/export.md](docs/pipeline/export.md) |
@@ -125,7 +125,8 @@ src/journal_utilities/
 │   └── downloader.py       # Download transcripts/audio/video per-video
 ├── transcribe/             # Transcription engines
 │   ├── transcriber.py      # Local Whisper (mlx-whisper)
-│   └── transcribe.py       # WhisperX (GPU/CUDA)
+│   ├── transcribe.py       # Speaker transcription service and writers
+│   └── speaker_backend.py  # Faster Whisper, wav2vec2 and Community-1
 ├── data/                   # Data storage and database
 │   ├── database.py         # Database models and queries
 │   └── importer.py         # Session import with audit trail
@@ -171,7 +172,7 @@ src/journal_utilities/
 | Run the gate | `uv run python run.py gate` | `run.py` + `docs/RUN_GUIDE.md` |
 | Check sibling journal | `uv run python run.py journal-check` | `scripts/validate_journal.py` |
 | Enumerate channel | `python scripts/download_channel.py --enumerate-only` | `channel.py` |
-| Local Whisper | `python scripts/transcribe_missing.py` | `transcriber.py` |
+| Local Whisper | `uv run --frozen --extra transcribe-local python scripts/transcribe_missing.py` | `transcriber.py` |
 | Entity extraction | `make extract-entities` | `rag/main.py` |
 | Build static site | `uv run python scripts/build_pages_site.py --apply` | `site/builder.py` |
 
@@ -181,7 +182,7 @@ All pipeline options live in `config.ini` (plaintext INI format):
 
 - `[general]` — data directory, log level
 - `[download]` — transcript/audio/video flags, cookies, rate limiting
-- `[transcribe]` — engine, model, max files
+- `[transcribe]` — reserved, the transcription scripts read CLI flags
 - `[export]` — enabled formats, output directory
 - `[interface]` — host, port
 - `[database]` — informational mirror of the `DB_*` env vars; no code reads this
@@ -190,7 +191,7 @@ All pipeline options live in `config.ini` (plaintext INI format):
 ## Testing
 
 - Tests prefer real methods and real fixtures; mocks are reserved for external
-  I/O that can't run in CI (live SurrealDB, Cohere API, Ollama, GPU/WhisperX,
+  I/O that can't run in CI (live SurrealDB, Cohere API, Ollama, GPU inference,
   network downloads). See `tests/AGENTS.md`.
 - Run: `uv run python run.py gate` (lint, format, types, tests, docs, gnn) or one
   arm, e.g. `uv run python run.py gate test`. CI calls the same commands; see
@@ -200,9 +201,9 @@ All pipeline options live in `config.ini` (plaintext INI format):
 
 ## Environment Variables
 
-Required in `.env` (copy from `.env.example`):
+Copy `.env.example` to `.env` and set the variables needed for each operation.
 
-- `HUGGINGFACE_TOKEN` — WhisperX speaker diarization
+- `HF_TOKEN` or `HUGGINGFACE_TOKEN` — Community-1 Hub access for the speaker worklist
 - `CODA_API_TOKEN` — Coda session data
 - `COHERE_API_KEY` — Entity extraction
 - `OLLAMA_MODEL` — Chat model (default: `gemma3:4b`)
@@ -225,10 +226,11 @@ Required in `.env` (copy from `.env.example`):
 
 | Group | Install | Purpose |
 | :--- | :--- | :--- |
-| `transcribe-local` | `uv pip install -e ".[transcribe-local]"` | `mlx-whisper` for Apple Silicon |
-| `interface` | `uv pip install -e ".[interface]"` | FastAPI, uvicorn, httpx |
-| `export` | `uv pip install -e ".[export]"` | fpdf2 for PDF export |
-| `dev` | `uv pip install -e ".[dev]"` | Testing, linting, type checking |
+| `transcribe-local` | `uv sync --frozen --extra transcribe-local` | `mlx-whisper` for Apple Silicon |
+| `transcribe` | `uv sync --frozen --python 3.14 --extra transcribe` | Speaker transcription on CPU or CUDA |
+| `interface` | `uv sync --frozen --extra interface` | FastAPI, uvicorn, httpx |
+| `export` | `uv sync --frozen --extra export` | fpdf2 for PDF export |
+| Gate environment | `make install-dev` | Testing, linting and type checking without transcription engines |
 
 ## Downloader credential handling
 

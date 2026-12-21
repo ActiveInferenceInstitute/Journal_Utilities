@@ -11,16 +11,19 @@ Download **transcripts**, **audio**, and **video** from all videos on the [Activ
 ## Quick Start
 
 ```bash
-# Install dependencies
-uv sync --all-extras
+# Install the downloader without transcription engines
+uv sync --frozen
 
 # Enumerate all channel videos
 uv run python scripts/download_channel.py --enumerate-only
 
-# Download transcripts with resume
-# (Recommended: Use --cookies-from-browser to avoid 403s)
-uv run python scripts/download_channel.py --transcripts --audio --resume --cookies-from-browser chrome
+# Download transcripts and audio with resume
+uv run --frozen python scripts/download_channel.py --transcripts --audio --resume
 ```
+
+On Apple Silicon, add `--extra transcribe-local` to `uv run` when using
+`--transcribe-missing`. Review the [MLX model source](transcription.md#model-provenance)
+before starting a batch.
 
 ## Troubleshooting: 403 Forbidden Errors
 
