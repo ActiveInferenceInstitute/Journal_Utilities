@@ -151,3 +151,19 @@ def test_output_corpus_manifests_are_well_formed() -> None:
                         digest.update(chunk)
                 assert digest.hexdigest() == sha, path
         assert all(count <= 1000 for count in per_asset.values()), per_asset
+
+
+def test_output_simple_and_state_files_are_addable() -> None:
+    """New compact previews and aggregate state files must not need `git add -f`."""
+    for path in (
+        "data/output/NEWVIDEO.simple.json",
+        "data/output/NEWVIDEO.simple.txt",
+        "data/output/channel_videos.json",
+        "data/output/download_manifest.json",
+    ):
+        result = subprocess.run(
+            ["git", "check-ignore", "--no-index", "-q", path],
+            capture_output=True,
+            check=False,
+        )
+        assert result.returncode == 1, f"{path} is ignored"
