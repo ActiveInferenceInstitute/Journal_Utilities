@@ -360,8 +360,10 @@ def cmd_full(config: configparser.ConfigParser, _args: argparse.Namespace) -> in
 
 def cmd_journal_check(_config: configparser.ConfigParser, args: argparse.Namespace) -> int:
     """Run the read-only integrity gate for ActiveInferenceJournal."""
-    from scripts.repair_split_transcripts import repair_journal
+    from scripts.repair_split_transcripts import _session_output_paths, repair_journal
     from scripts.validate_journal import print_report, validate_journal
+
+    from journal_utilities.release_assets import missing_release_inputs
 
     utilities = args.utilities.resolve()
     journal = args.journal.resolve()
@@ -373,6 +375,20 @@ def cmd_journal_check(_config: configparser.ConfigParser, args: argparse.Namespa
     report = validate_journal(journal, manifest, args.strict_manifest)
     print_report(report)
     if not report.ok:
+        return 1
+
+    missing = missing_release_inputs(utilities, _session_output_paths(journal))
+    if missing:
+        print(
+            f"{len(missing)} release-hosted transcript JSON(s) are missing; "
+            "the split-session check needs them.",
+            file=sys.stderr,
+        )
+        for row in missing[:10]:
+            print(f"  {row.path}", file=sys.stderr)
+        if len(missing) > 10:
+            print(f"  ... and {len(missing) - 10} more", file=sys.stderr)
+        print("fetch them with: scripts/fetch_release_assets.sh corpus", file=sys.stderr)
         return 1
 
     try:
