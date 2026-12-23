@@ -1,11 +1,10 @@
-"""Guard the ``test-full`` coverage floor recorded by issue 004.
+"""Guard the coverage floor the gate selection actually measures.
 
-The #81 receipt measured ``TOTAL 5156 2025 61%`` after the #49 receipt had
-``TOTAL 4780 1039 78%``. The difference is the host: with the default
-``uv sync`` (no optional extras) 2006d45 measures 59.0% and 47b0955 61.8%, as
-the interface/rag/data tests skip without their extras. ``fail_under`` makes
-pytest-cov fail the arm below the floor; this test keeps both halves of the
-guard from being removed silently.
+The floor was 59, the default-sync figure, and the CI arm ran no coverage at
+all, so the merge gate never enforced it. The ``test-cov`` arm now runs the
+same selection as CI under ``--cov``; on its exact selection the measurement
+is 77.97% (939 passed, 21 skipped). The floor is that measured value. This
+test keeps the floor and the arm from drifting apart silently.
 """
 
 from __future__ import annotations
@@ -19,14 +18,14 @@ sys.path.insert(0, str(ROOT))
 
 from run import gate_commands
 
-#: 61% (the #81 receipt, default sync) minus 2, per issue 004. Raise it as
-#: coverage under the default sync grows; never lower it without updating issue 004.
-FLOOR = 59
+#: Measured 2026-12-23 on the CI selection with every extra installed:
+#: 77.97% (939 passed, 21 skipped). Raise it only with a new measurement.
+FLOOR = 77.97
 
 
 def test_test_full_enforces_a_coverage_floor() -> None:
     config = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     floor = config["tool"]["coverage"]["report"]["fail_under"]
-    assert isinstance(floor, int)
+    assert isinstance(floor, (int, float))
     assert floor >= FLOOR
     assert "--cov=src" in gate_commands()["test-full"]
