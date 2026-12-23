@@ -196,8 +196,9 @@ All pipeline options live in `config.ini` (plaintext INI format):
 - Run: `uv run python run.py gate` (lint, format, types, tests, docs, gnn) or one
   arm, e.g. `uv run python run.py gate test`. CI calls the same commands; see
   `docs/RUN_GUIDE.md`.
-- Coverage: `uv run python run.py gate test-full` (coverage is opt-in, not in
-  pytest's default `addopts`).
+- Coverage: `uv run python run.py gate test-cov` measures the CI selection against
+  the declared floor; `gate test-full` adds the network tests. Coverage is opt-in, not
+  in pytest's default `addopts`, but CI now runs `test-cov` on every push and PR.
 
 ## Environment Variables
 

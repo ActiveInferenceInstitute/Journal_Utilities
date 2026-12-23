@@ -643,6 +643,21 @@ def gate_commands() -> dict[str, list[str]]:
             "--dist",
             "loadfile",
         ],
+        # The CI selection (`CI=true`, same tests as `test`) plus coverage, so
+        # the declared `[tool.coverage.report] fail_under` is actually measured.
+        "test-cov": [
+            python,
+            "-m",
+            "pytest",
+            "tests/",
+            "-q",
+            "--cov=src",
+            "--cov-report=term-missing",
+            "-n",
+            "auto",
+            "--dist",
+            "loadfile",
+        ],
         "test-full": [
             python,
             "-m",
@@ -666,12 +681,13 @@ def gate_env(arm: str) -> dict[str, str]:
 
     `test` mirrors a hosted runner: the live YouTube tests skip
     themselves when `CI` is set (see `tests/journal_utilities/_live_youtube.py`),
-    so the default arm is the same selection CI exercises. `test-full` removes
-    `CI` on purpose — it must run every test this host can reach even when the
-    caller's shell (or this very session) exports `CI=true`.
+    so the default arm is the same selection CI exercises. `test-cov` is that
+    same selection under coverage. `test-full` removes `CI` on purpose — it must
+    run every test this host can reach even when the caller's shell (or this very
+    session) exports `CI=true`.
     """
     env = dict(os.environ)
-    if arm == "test":
+    if arm in {"test", "test-cov"}:
         env["CI"] = "true"
     elif arm == "test-full":
         env.pop("CI", None)
@@ -679,7 +695,11 @@ def gate_env(arm: str) -> dict[str, str]:
 
 
 #: How each arm's environment differs from the caller's; also printed by `report`.
-GATE_ENV_NOTES = {"test": "sets `CI=true`", "test-full": "unsets `CI`"}
+GATE_ENV_NOTES = {
+    "test": "sets `CI=true`",
+    "test-cov": "sets `CI=true`",
+    "test-full": "unsets `CI`",
+}
 
 
 def _toolchain_problem(python: str) -> str:
@@ -942,7 +962,7 @@ def cmd_gate(_config: configparser.ConfigParser, args: argparse.Namespace) -> in
         )
         return 2
 
-    if {"lint", "format", "types", "test", "test-full"}.intersection(arms):
+    if {"lint", "format", "types", "test", "test-cov", "test-full"}.intersection(arms):
         problem = _toolchain_problem(_gate_python())
         if problem:
             print(problem, file=sys.stderr)

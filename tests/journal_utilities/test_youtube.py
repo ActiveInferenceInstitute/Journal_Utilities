@@ -3,7 +3,6 @@ Extended tests for YouTube utilities with higher coverage.
 """
 
 import json
-from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -12,6 +11,7 @@ from journal_utilities.youtube.youtube import (
     YOUTUBE_ID_PATTERN,
     extract_youtube_id,
     is_video_private,
+    mark_video_private,
 )
 
 
@@ -133,44 +133,53 @@ class TestIsVideoPrivate:
             result = is_video_private("dQw4w9WgXcQ")
             assert result is False
 
-    def test_video_in_private_list(self, tmp_path):
+    def test_video_in_private_list(self, tmp_path, monkeypatch):
         """Test returns True when video is in private list."""
-        private_file = tmp_path / "private_videos.json"
-        private_file.write_text(json.dumps({"private_video_ids": ["abc123", "xyz789"]}))
+        registry = tmp_path / "private_videos.json"
+        registry.write_text(
+            json.dumps({"private_video_ids": ["abc123", "xyz789"]}), encoding="utf-8"
+        )
+        monkeypatch.setenv("PRIVATE_VIDEOS_PATH", str(registry))
 
-        with patch.object(Path, "__new__", return_value=tmp_path / "youtube.py"):
-            with patch("journal_utilities.youtube.youtube.Path") as mock_path:
-                mock_file = tmp_path / "private_videos.json"
-                mock_path.return_value.__truediv__.return_value = mock_file
-                mock_path.return_value.parent.__truediv__.return_value = mock_file
+        assert is_video_private("abc123") is True
+        assert is_video_private("xyz789") is True
 
-                # Mock the file reading
-                with patch("builtins.open", create=True) as mock_open:
-                    mock_open.return_value.__enter__.return_value.read.return_value = json.dumps(
-                        {"private_video_ids": ["abc123", "xyz789"]}
-                    )
-
-    def test_video_not_in_private_list(self, tmp_path):
+    def test_video_not_in_private_list(self, tmp_path, monkeypatch):
         """Test returns False when video is not in private list."""
-        private_file = tmp_path / "private_videos.json"
-        private_file.write_text(json.dumps({"private_video_ids": ["abc123", "xyz789"]}))
+        registry = tmp_path / "private_videos.json"
+        registry.write_text(json.dumps({"private_video_ids": ["abc123"]}), encoding="utf-8")
+        monkeypatch.setenv("PRIVATE_VIDEOS_PATH", str(registry))
 
-        # Since we're mocking, we test the logic directly
-        # The function should return False for videos not in the list
+        assert is_video_private("dQw4w9WgXcQ") is False
 
 
 class TestMarkVideoPrivate:
     """Tests for mark_video_private function."""
 
-    def test_mark_creates_file_if_not_exists(self, tmp_path):
+    def test_mark_creates_file_if_not_exists(self, tmp_path, monkeypatch):
         """Test marking creates the file if it doesn't exist."""
-        # This tests the basic logic - actual file operations are complex to mock
-        pass
+        registry = tmp_path / "nested" / "private_videos.json"
+        monkeypatch.setenv("PRIVATE_VIDEOS_PATH", str(registry))
+        assert not registry.exists()
 
-    def test_mark_appends_to_existing_list(self, tmp_path):
-        """Test marking appends to existing private list."""
-        # This tests the basic logic
-        pass
+        mark_video_private("dQw4w9WgXcQ")
+
+        assert registry.exists()
+        data = json.loads(registry.read_text(encoding="utf-8"))
+        assert data["private_video_ids"] == ["dQw4w9WgXcQ"]
+        assert is_video_private("dQw4w9WgXcQ") is True
+
+    def test_mark_appends_to_existing_list(self, tmp_path, monkeypatch):
+        """Test marking appends to existing private list without duplicating."""
+        registry = tmp_path / "private_videos.json"
+        registry.write_text(json.dumps({"private_video_ids": ["abc123"]}), encoding="utf-8")
+        monkeypatch.setenv("PRIVATE_VIDEOS_PATH", str(registry))
+
+        mark_video_private("xyz789")
+        mark_video_private("xyz789")  # a duplicate must not be appended twice
+
+        data = json.loads(registry.read_text(encoding="utf-8"))
+        assert data["private_video_ids"] == ["abc123", "xyz789"]
 
 
 class TestYoutubeIdValidation:

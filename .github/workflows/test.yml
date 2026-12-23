@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   gate:
-    name: Gate (lint · format · types · tests · docs)
+    name: Gate (lint · format · types · tests+coverage · docs)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -35,7 +35,7 @@ jobs:
         run: uv sync --frozen --extra rag --extra interface --extra export --extra youtube --dev
 
       - name: Run the gate arms
-        run: uv run --frozen python run.py gate lint format types test docs
+        run: uv run --frozen python run.py gate lint format types test-cov docs
 
   # GNN pin: .github/gnn-pin.json (schema gnn-importer-pin/v1, v6.0.0,
   # 574a43ed25670d52e1e6c0a8418ab25cb2f47041). The arm installs only the pinned
