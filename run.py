@@ -614,7 +614,19 @@ def gate_commands() -> dict[str, list[str]]:
         "lint": [python, "-m", "ruff", "check", "src/", "tests/", "scripts/"],
         "format": [python, "-m", "ruff", "format", "--check", "src/", "tests/", "scripts/"],
         "types": [python, "-m", "mypy", "src"],
-        "test": [python, "-m", "pytest", "tests/", "-q"],
+        "test": [
+            python,
+            "-m",
+            "pytest",
+            "tests/",
+            "-q",
+            # Workers share one checkout; tests use tmp_path. Keep a file on
+            # one worker so its live-download cases do not multiply.
+            "-n",
+            "auto",
+            "--dist",
+            "loadfile",
+        ],
         "test-full": [
             python,
             "-m",
@@ -623,6 +635,10 @@ def gate_commands() -> dict[str, list[str]]:
             "-q",
             "--cov=src",
             "--cov-report=term-missing",
+            "-n",
+            "auto",
+            "--dist",
+            "loadfile",
         ],
         "docs": [python, str(GATE_DOCS_SCRIPT)],
         "gnn": _gnn_command(),
