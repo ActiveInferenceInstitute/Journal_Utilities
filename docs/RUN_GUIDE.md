@@ -34,12 +34,15 @@ exact sync command instead of a traceback.
 | `format` | `ruff format --check src/ tests/ scripts/` | Formatting (`ruff format` replaced black) |
 | `types` | `mypy src` | Strict typing over the package (per-module overrides documented in `pyproject.toml`) |
 | `test` | `pytest tests/ -q` with `CI=true` | The CI selection: same suite, [live YouTube requests](../tests/journal_utilities/_live_youtube.py) self-skip; counts are in the generated page |
+| `test-cov` | `pytest tests/ -q --cov=src --cov-report=term-missing` with `CI=true` | The same CI selection under coverage, enforcing `[tool.coverage.report] fail_under`; this is the arm CI runs |
 | `test-full` | `pytest tests/ -q --cov=src --cov-report=term-missing` | Everything this host can reach, including live downloads, plus coverage |
 | `docs` | `python scripts/gate/check_docs.py` | Existing relative-link and docs-index checks, plus canonical Publishing artifact digests and the lead's drift selftest |
 | `gnn` | `uv run --no-project --with … python scripts/gnn_conformance.py` | The pinned parser parses and type-checks the GNN sketches |
 
 `gate all` runs `lint`, `format`, `types`, `test`, `docs`, `gnn` in that order and
-stops reporting per arm; it is the pre-push gate. `test-full` is deliberately not in
+stops reporting per arm; it is the pre-push gate. `test-cov` is the CI arm: the same
+selection as `test`, instrumented, so the declared coverage floor is measured on every
+push and pull request. `test-full` is deliberately not in
 `all`: it is the only arm that reaches the network in tests, so it is run when network
 behavior is what changed.
 
@@ -64,7 +67,7 @@ See [Publishing integration](workflows/publishing.md) for provenance and digests
 
 | Workflow | Job key | Display name | Runs |
 | --- | --- | --- | --- |
-| `.github/workflows/test.yml` | `gate` | `Gate (lint · format · types · tests · docs)` | `run.py gate lint format types test docs` |
+| `.github/workflows/test.yml` | `gate` | `Gate (lint · format · types · tests+coverage · docs)` | `run.py gate lint format types test-cov docs` |
 | `.github/workflows/test.yml` | `gnn-conformance` | `gnn conformance (pinned)` | `run.py gate gnn` |
 | `.github/workflows/artifact-guard.yml` | `no-tracked-artifacts` | `No tracked *.log / *.part / *.ytdl / .DS_Store` | `git ls-files` check |
 
