@@ -188,11 +188,12 @@ addopts = "-v"
 # The old floor of 59 was the default-sync figure and was never enforced: the
 # `test` arm passed no `--cov`, so pytest-cov never read it (measured value:
 # none). The selection the gate runs is now `test-cov` (CI=true; `pytest tests/
-# -q --cov=src -n auto --dist loadfile`), which measures 77.97% (939 passed,
-# 21 skipped) with every extra installed. The floor is that measured value, so
-# a real slide fails instead of tracking the weakest environment. The
-# default-sync 59% above stays as history, not as the floor.
-fail_under = 77.97
+# -q --cov=src -n auto --dist loadfile`), which measures 77.96968628833275%
+# (939 passed, 21 skipped; the report prints 77.97 at precision 2) with every
+# extra installed. The floor is that exact measured value, so a real slide
+# fails instead of tracking the weakest environment. The default-sync 59%
+# above stays as history, not as the floor.
+fail_under = 77.96968628833275
 
 [tool.mypy]
 python_version = "3.12"
