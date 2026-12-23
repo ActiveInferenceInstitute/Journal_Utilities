@@ -3,8 +3,10 @@
 The floor was 59, the default-sync figure, and the CI arm ran no coverage at
 all, so the merge gate never enforced it. The ``test-cov`` arm now runs the
 same selection as CI under ``--cov``; on its exact selection the measurement
-is 77.97% (939 passed, 21 skipped). The floor is that measured value. This
-test keeps the floor and the arm from drifting apart silently.
+is 77.96968628833275% (939 passed, 21 skipped; 77.97 at precision 2). The
+floor is that exact value, because the comparison uses the raw percentage and
+a rounded-up floor would reject the measurement it came from. This test keeps
+the floor and the arm from drifting apart silently.
 """
 
 from __future__ import annotations
@@ -19,8 +21,8 @@ sys.path.insert(0, str(ROOT))
 from run import gate_commands
 
 #: Measured 2026-12-23 on the CI selection with every extra installed:
-#: 77.97% (939 passed, 21 skipped). Raise it only with a new measurement.
-FLOOR = 77.97
+#: Exact measured value (939 passed, 21 skipped); raise it only with a new measurement.
+FLOOR = 77.96968628833275
 
 
 def test_test_full_enforces_a_coverage_floor() -> None:
