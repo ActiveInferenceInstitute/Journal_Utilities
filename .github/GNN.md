@@ -7,7 +7,7 @@ throwaway `uv` environment containing only the pinned parser.
 
 The check reads `.github/gnn-pin.json` — schema `gnn-importer-pin/v1` — which pins
 `ActiveInferenceInstitute/Generalized_Notation_Notation` at `v6.0.0`
-(`574a43ed25670d52e1e6c0a8418ab25cb2f47041`). The pin is the only source of the
+(`fe5f9cc0d717e71e3855e0029843da4cc98ef3d4`). The pin is the only source of the
 repository, tag and revision; the script's `--requirements` output is derived from it,
 so the workflow never restates the revision.
 

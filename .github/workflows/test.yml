@@ -38,7 +38,7 @@ jobs:
         run: uv run --frozen python run.py gate lint format types test-cov docs
 
   # GNN pin: .github/gnn-pin.json (schema gnn-importer-pin/v1, v6.0.0,
-  # 574a43ed25670d52e1e6c0a8418ab25cb2f47041). The arm installs only the pinned
+  # fe5f9cc0d717e71e3855e0029843da4cc98ef3d4). The arm installs only the pinned
   # parser, so this job does not sync the project environment.
   gnn-conformance:
     name: gnn conformance (pinned)
