@@ -9,6 +9,7 @@ import logging
 import mimetypes
 import os
 import re
+import secrets
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -30,6 +31,37 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 STATIC_DIR = Path(__file__).parent / "static"
+
+ALLOWED_ORIGINS_ENV = "JOURNAL_UI_ALLOWED_ORIGINS"
+CHAT_TOKEN_ENV = "JOURNAL_UI_CHAT_TOKEN"
+DEFAULT_ALLOWED_ORIGINS = (
+    "http://localhost:8000",
+    "http://127.0.0.1:8000",
+)
+
+
+def configured_allowed_origins() -> list[str]:
+    """Return explicit trusted CORS origins (never a wildcard)."""
+    raw = os.getenv(ALLOWED_ORIGINS_ENV)
+    if raw is None:
+        origins = list(DEFAULT_ALLOWED_ORIGINS)
+        port = os.getenv("PORT")
+        if port and port.isdigit():
+            origins.extend(f"http://{host}:{port}" for host in ("localhost", "127.0.0.1"))
+        return origins
+    origins = [origin.strip() for origin in raw.split(",") if origin.strip()]
+    if any(origin == "*" for origin in origins):
+        raise ValueError(f"{ALLOWED_ORIGINS_ENV} must list explicit origins; '*' is not allowed")
+    return origins
+
+
+async def _require_chat_token(request: Request) -> None:
+    """Require the per-app same-origin chat token on model-backed POSTs."""
+    expected = request.app.state.chat_token
+    provided = request.headers.get("x-chat-token", "")
+    if not provided or not secrets.compare_digest(provided, expected):
+        raise HTTPException(status_code=403, detail="Invalid or missing chat token")
+
 
 MAX_MESSAGE_LENGTH = 32_000
 MAX_SESSION_LENGTH = 200
@@ -80,6 +112,7 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
     # Initialize data loader and chat engine
     loader = DataLoader(data_dir=data_dir)
     chat_engine = ChatEngine()
+    chat_token = os.getenv(CHAT_TOKEN_ENV, "").strip() or secrets.token_urlsafe(32)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -97,16 +130,16 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
         lifespan=lifespan,
     )
 
-    # CORS for development. The SPA uses no cookies/credentials, so
-    # allow_credentials must stay False — a wildcard origin with credentials is
-    # both rejected by browsers and an unrestricted cross-origin attack surface
-    # if this is ever bound beyond localhost.
+    app.state.chat_token = chat_token
+
+    # CORS is limited to explicit trusted origins (localhost by default). The
+    # SPA uses no cookies/credentials, so allow_credentials stays False.
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
+        allow_origins=configured_allowed_origins(),
         allow_credentials=False,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_methods=["GET", "POST"],
+        allow_headers=["Content-Type", "X-Chat-Token"],
     )
 
     # ------------------------------------------------------------------
@@ -324,12 +357,14 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
     async def chat_message(request: Request) -> dict[str, Any]:
         """Send a validated, bounded chat message (non-streaming)."""
         payload = await _read_chat_request(request, require_message=True)
+        await _require_chat_token(request)
         return await chat_engine.chat(payload.session_id, payload.message, use_rag=payload.use_rag)
 
     @app.post("/api/chat/stream")
     async def chat_stream(request: Request) -> StreamingResponse:
         """Validate completely before opening a streaming response."""
         payload = await _read_chat_request(request, require_message=True)
+        await _require_chat_token(request)
         return StreamingResponse(
             chat_engine.chat_stream(payload.session_id, payload.message, use_rag=payload.use_rag),
             media_type="text/event-stream",
@@ -340,6 +375,7 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
     async def chat_clear(request: Request) -> dict[str, str]:
         """Clear a validated session without calling a provider."""
         payload = await _read_chat_request(request, require_message=False)
+        await _require_chat_token(request)
         chat_engine.clear_session(payload.session_id)
         return {"status": "cleared"}
 
@@ -355,7 +391,9 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
         """Serve the SPA."""
         index_path = STATIC_DIR / "index.html"
         if index_path.exists():
-            return HTMLResponse(content=index_path.read_text(encoding="utf-8"))
+            html = index_path.read_text(encoding="utf-8")
+            meta = f'    <meta name="chat-token" content="{chat_token}">\n</head>'
+            return HTMLResponse(content=html.replace("</head>", meta, 1))
         return HTMLResponse(
             content="<h1>Active Inference Institute</h1><p>Static files not found.</p>"
         )
@@ -373,7 +411,7 @@ def main() -> None:
     import uvicorn
 
     port = int(os.getenv("PORT", "8000"))
-    host = os.getenv("HOST", "0.0.0.0")
+    host = os.getenv("HOST", "127.0.0.1")
 
     logging.basicConfig(
         level=logging.INFO,

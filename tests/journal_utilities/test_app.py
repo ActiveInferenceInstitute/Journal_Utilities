@@ -130,7 +130,7 @@ def test_client(sample_data_dir: Path):
     which in turn calls ``loader.load()``.
     """
     app = create_app(data_dir=sample_data_dir)
-    with TestClient(app) as client:
+    with TestClient(app, headers={"X-Chat-Token": app.state.chat_token}) as client:
         yield client
 
 
@@ -624,3 +624,83 @@ def test_clear_removes_history_without_provider_call(test_client, ollama_transpo
     assert [message["content"] for message in payload["messages"] if message["role"] == "user"] == [
         "second"
     ]
+
+
+# ---------------------------------------------------------------------------
+# Network and chat-token security
+# ---------------------------------------------------------------------------
+
+
+class TestInterfaceSecurity:
+    def test_chat_routes_reject_missing_token(self, sample_data_dir, ollama_transport):
+        app = create_app(data_dir=sample_data_dir)
+        with TestClient(app) as client:
+            for route, body in (
+                ("/api/chat", {"message": "hello"}),
+                ("/api/chat/stream", {"message": "hello"}),
+                ("/api/chat/clear", {"session_id": "abc"}),
+            ):
+                assert client.post(route, json=body).status_code == 403
+        assert ollama_transport["requests"] == []
+
+    def test_chat_routes_reject_wrong_token(self, sample_data_dir, ollama_transport):
+        app = create_app(data_dir=sample_data_dir)
+        with TestClient(app, headers={"X-Chat-Token": "wrong"}) as client:
+            assert client.post("/api/chat", json={"message": "hello"}).status_code == 403
+        assert ollama_transport["requests"] == []
+
+    def test_chat_routes_accept_injected_token(self, sample_data_dir):
+        app = create_app(data_dir=sample_data_dir)
+        with TestClient(app) as client:
+            html = client.get("/").text
+            marker = '<meta name="chat-token" content="'
+            assert marker in html
+            token = html.split(marker, 1)[1].split('"', 1)[0]
+            resp = client.post(
+                "/api/chat/clear",
+                headers={"X-Chat-Token": token},
+                json={"session_id": "abc"},
+            )
+            assert resp.status_code == 200
+
+    def test_explicit_chat_token_env_is_honored(self, sample_data_dir, monkeypatch):
+        monkeypatch.setenv("JOURNAL_UI_CHAT_TOKEN", "pinned-token")
+        app = create_app(data_dir=sample_data_dir)
+        with TestClient(app, headers={"X-Chat-Token": "pinned-token"}) as client:
+            assert client.post("/api/chat/clear", json={"session_id": "s"}).status_code == 200
+
+    def test_cors_origins_are_explicit_and_never_wildcard(self):
+        from journal_utilities.interface.app import configured_allowed_origins
+
+        origins = configured_allowed_origins()
+        assert origins
+        assert "*" not in origins
+
+    def test_cors_rejects_wildcard_env(self, monkeypatch):
+        from journal_utilities.interface.app import configured_allowed_origins
+
+        monkeypatch.setenv("JOURNAL_UI_ALLOWED_ORIGINS", "*")
+        with pytest.raises(ValueError):
+            configured_allowed_origins()
+
+    def test_cors_preflight_rejects_untrusted_origin(self, sample_data_dir):
+        app = create_app(data_dir=sample_data_dir)
+        with TestClient(app) as client:
+            resp = client.options(
+                "/api/chat",
+                headers={
+                    "Origin": "https://evil.example",
+                    "Access-Control-Request-Method": "POST",
+                    "Access-Control-Request-Headers": "content-type",
+                },
+            )
+            assert resp.headers.get("access-control-allow-origin") != "*"
+            assert "access-control-allow-origin" not in resp.headers
+
+    def test_default_host_is_loopback(self, monkeypatch):
+        import inspect
+
+        from journal_utilities.interface import app as app_module
+
+        source = inspect.getsource(app_module.main)
+        assert 'os.getenv("HOST", "127.0.0.1")' in source
