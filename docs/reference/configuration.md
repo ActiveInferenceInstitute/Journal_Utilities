@@ -71,7 +71,7 @@ Controls the Web UI (`uv run python run.py serve`).
 
 | Key | Default | Description |
 | :--- | :--- | :--- |
-| `host` | `0.0.0.0` | Bind address (0.0.0.0 for all interfaces). |
+| `host` | `127.0.0.1` | Bind address (loopback by default; set explicitly to expose). |
 | `port` | `8000` | Port to listen on. |
 
 ### `[database]`
@@ -121,4 +121,4 @@ modules below read the individual variables.
 | `DB_URL` / `DB_USER` / `DB_PASSWORD` / `DB_NAME` / `DB_NAMESPACE` | `journal_utilities.data` | SurrealDB connection — see `docs/reference/data.md`. |
 | `SURREALDB_URL` / `SURREALDB_USERNAME` / `SURREALDB_PASSWORD` / `SURREALDB_DATABASE` / `SURREALDB_NAMESPACE` | `journal_utilities.rag` | SurrealDB graph connection — see `docs/operations/rag.md`. |
 | `PRIVATE_VIDEOS_PATH` | `journal_utilities.youtube` | Where the private-video registry is stored (default: `<repo>/data/private_videos.json`). |
-| `PORT` / `HOST` | Web UI (`interface/app.py`) | Web UI host/port overrides (defaults `8000` / `0.0.0.0`). |
+| `PORT` / `HOST` | Web UI (`interface/app.py`) | Web UI host/port overrides (defaults `8000` / `127.0.0.1`). |

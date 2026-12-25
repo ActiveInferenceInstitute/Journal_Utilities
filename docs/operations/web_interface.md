@@ -76,6 +76,21 @@ src/journal_utilities/interface/
 
 3. **Access**: Open `http://localhost:8000` in your browser.
 
+### Network and chat security
+
+- The server binds `127.0.0.1` by default (`config.ini [interface] host`, or
+  `HOST`/`PORT` for `python -m journal_utilities.interface.app`). Set the host
+  explicitly only when remote access is intended.
+- CORS allows only explicit trusted origins. Configure them with the
+  comma-separated `JOURNAL_UI_ALLOWED_ORIGINS` environment variable (wildcard
+  `*` is rejected); the default is `http://localhost:8000` and
+  `http://127.0.0.1:8000` (plus the configured `PORT`).
+- Model-backed chat POSTs (`/api/chat`, `/api/chat/stream`, `/api/chat/clear`)
+  require the `X-Chat-Token` header. The app generates a per-process token and
+  injects it into the served SPA as `<meta name="chat-token">`; set
+  `JOURNAL_UI_CHAT_TOKEN` to pin an explicit token. Missing or invalid tokens
+  return 403 without calling the model or mutating session state.
+
 ## Development
 
 The frontend files are served directly from `src/journal_utilities/interface/static/`. Changes to HTML/CSS/JS are reflected immediately on refresh (if running with `--reload` or similar dev server).

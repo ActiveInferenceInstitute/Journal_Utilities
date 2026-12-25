@@ -299,7 +299,7 @@ def cmd_serve(config: configparser.ConfigParser, _args: argparse.Namespace) -> i
 
     from journal_utilities.interface.app import create_app
 
-    host = get_str(config, "interface", "host", "0.0.0.0")
+    host = get_str(config, "interface", "host", "127.0.0.1")
     port_str = get_str(config, "interface", "port", "8000")
     port = int(port_str)
 
@@ -432,7 +432,7 @@ def cmd_default(config: configparser.ConfigParser, args: argparse.Namespace) -> 
     print("╚══════════════════════════════════════════════════════════════╝\n")
 
     data_dir = get_str(config, "general", "data_dir", "data/output")
-    host = get_str(config, "interface", "host", "0.0.0.0")
+    host = get_str(config, "interface", "host", "127.0.0.1")
     port = get_str(config, "interface", "port", "8000")
 
     step = 0

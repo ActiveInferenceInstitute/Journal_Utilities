@@ -28,6 +28,15 @@ const state = {
 // API helpers
 // ---------------------------------------------------------------------------
 
+function chatHeaders(extra = {}) {
+    const meta = document.querySelector('meta[name="chat-token"]');
+    return {
+        'Content-Type': 'application/json',
+        ...(meta ? { 'X-Chat-Token': meta.content } : {}),
+        ...extra,
+    };
+}
+
 async function api(path, options = {}) {
     const resp = await fetch(`/api${path}`, {
         headers: { 'Content-Type': 'application/json' },
@@ -607,7 +616,7 @@ async function sendChatMessage() {
     try {
         const resp = await fetch('/api/chat/stream', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: chatHeaders(),
             body: JSON.stringify({
                 session_id: state.chatSessionId,
                 message,
@@ -693,7 +702,7 @@ async function clearChat() {
     try {
         await fetch('/api/chat/clear', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: chatHeaders(),
             body: JSON.stringify({ session_id: state.chatSessionId }),
         });
     } catch (e) { /* ignore */ }
