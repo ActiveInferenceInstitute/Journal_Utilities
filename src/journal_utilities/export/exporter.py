@@ -337,7 +337,9 @@ def _to_html(
         meta_parts.append(f"Series: {_esc(meta['series'])}{ep}")
     if meta.get("speakers"):
         speakers = meta["speakers"]
-        speaker_text = ", ".join(str(s) for s in speakers) if isinstance(speakers, list) else str(speakers)
+        speaker_text = (
+            ", ".join(str(s) for s in speakers) if isinstance(speakers, list) else str(speakers)
+        )
         meta_parts.append(f"Speakers: {_esc(speaker_text)}")
     if meta.get("duration"):
         meta_parts.append(f"Duration: {_esc(meta['duration'])}")

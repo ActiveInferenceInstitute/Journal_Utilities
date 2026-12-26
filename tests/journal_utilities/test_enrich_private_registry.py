@@ -43,9 +43,7 @@ def test_write_private_registry_uses_runtime_path_not_public_journal(tmp_path, m
     assert report["private_registry"] == {"videos": 1, "written": True}
 
 
-def test_write_private_registry_merges_existing_ids_and_dry_run_is_read_only(
-    tmp_path, monkeypatch
-):
+def test_write_private_registry_merges_existing_ids_and_dry_run_is_read_only(tmp_path, monkeypatch):
     runtime = tmp_path / "private_videos.json"
     monkeypatch.setenv("PRIVATE_VIDEOS_PATH", str(runtime))
     runtime.write_text(
@@ -63,9 +61,7 @@ def test_write_private_registry_merges_existing_ids_and_dry_run_is_read_only(
     dry_report = {"private_registry": {}}
     enrich.write_private_registry(journal, db_records, {}, False, dry_report)
     assert dry_report["private_registry"] == {"videos": 1, "written": False}
-    assert json.loads(runtime.read_text(encoding="utf-8"))["private_video_ids"] == [
-        "alreadyhere1"
-    ]
+    assert json.loads(runtime.read_text(encoding="utf-8"))["private_video_ids"] == ["alreadyhere1"]
 
     apply_report = {"private_registry": {}}
     enrich.write_private_registry(journal, db_records, {}, True, apply_report)

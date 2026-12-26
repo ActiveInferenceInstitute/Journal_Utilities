@@ -167,9 +167,7 @@ class TestIsVideoPrivate:
 
     def test_registry_union_consults_runtime_and_journal(self, tmp_path, monkeypatch):
         runtime = tmp_path / "runtime.json"
-        runtime.write_text(
-            json.dumps({"private_video_ids": ["runtimeid1"]}), encoding="utf-8"
-        )
+        runtime.write_text(json.dumps({"private_video_ids": ["runtimeid1"]}), encoding="utf-8")
         legacy = (
             tmp_path
             / "journal"
@@ -179,9 +177,7 @@ class TestIsVideoPrivate:
             / "private_videos.json"
         )
         legacy.parent.mkdir(parents=True)
-        legacy.write_text(
-            json.dumps({"videos": [{"video_id": "journalid1"}]}), encoding="utf-8"
-        )
+        legacy.write_text(json.dumps({"videos": [{"video_id": "journalid1"}]}), encoding="utf-8")
         monkeypatch.setenv("PRIVATE_VIDEOS_PATH", str(runtime))
 
         assert load_registered_private_video_ids(tmp_path / "journal") == {

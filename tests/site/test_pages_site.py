@@ -352,7 +352,7 @@ def test_item_page_escapes_metadata_and_rejects_noncanonical_ids(tmp_path: Path)
         "item": "Talk One",
         "title": '"><script>alert("x")</script>',
         "parts": [
-            {"video_id": "../evil", "title": '<b>bad</b>'},
+            {"video_id": "../evil", "title": "<b>bad</b>"},
             {"video_id": "goodvid0001", "title": 'Part "quoted"'},
         ],
     }
@@ -362,9 +362,7 @@ def test_item_page_escapes_metadata_and_rejects_noncanonical_ids(tmp_path: Path)
 
     doc = plans[0].html
     assert '<script>alert("x")</script>' not in doc
-    assert (
-        "<h1>&quot;&gt;&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;</h1>" in doc
-    )
+    assert "<h1>&quot;&gt;&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;</h1>" in doc
     assert "../evil" not in doc
     assert 'src="https://www.youtube-nocookie.com/embed/goodvid0001"' in doc
     assert 'title="Part &quot;quoted&quot;"' in doc

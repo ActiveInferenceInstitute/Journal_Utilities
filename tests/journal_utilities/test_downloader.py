@@ -366,14 +366,18 @@ class TestDownloadManifest:
         first = VideoDownloadSummary(
             video_id="abc12345678",
             results=[
-                DownloadResult("abc12345678", "transcript", DownloadStatus.SUCCESS, path="/x/t.txt"),
+                DownloadResult(
+                    "abc12345678", "transcript", DownloadStatus.SUCCESS, path="/x/t.txt"
+                ),
                 DownloadResult("abc12345678", "audio", DownloadStatus.SUCCESS, path="/x/a.mp3"),
             ],
         )
         save_download_manifest([first], path)
         second = VideoDownloadSummary(
             video_id="abc12345678",
-            results=[DownloadResult("abc12345678", "audio", DownloadStatus.FAILED, error="timeout")],
+            results=[
+                DownloadResult("abc12345678", "audio", DownloadStatus.FAILED, error="timeout")
+            ],
         )
         save_download_manifest([second], path)
 

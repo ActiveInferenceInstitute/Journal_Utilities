@@ -411,9 +411,7 @@ def _convert_vtt_to_text(vtt_path: Path, txt_path: Path) -> None:
     cue. Only *adjacent* duplicates are collapsed; legitimate repeated speech
     later in the file (including numeric-only dialogue) is preserved.
     """
-    normalized = (
-        vtt_path.read_text(encoding="utf-8").replace("\r\n", "\n").replace("\r", "\n")
-    )
+    normalized = vtt_path.read_text(encoding="utf-8").replace("\r\n", "\n").replace("\r", "\n")
     lines: list[str] = []
 
     for block in re.split(r"\n\s*\n", normalized.strip()):
@@ -855,8 +853,8 @@ def save_download_manifest(
     merged: dict[str, VideoDownloadSummary] = {}
     if merge and path.exists():
         try:
-            for existing in load_download_manifest(path):
-                merged[existing.video_id] = existing
+            for prior in load_download_manifest(path):
+                merged[prior.video_id] = prior
         except (OSError, json.JSONDecodeError, KeyError, ValueError) as exc:
             logger.warning("Existing download manifest unreadable; replacing: %s", exc)
 

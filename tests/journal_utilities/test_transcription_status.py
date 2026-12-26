@@ -33,9 +33,7 @@ def test_main_report_unions_registries_and_sorts_private_ids(tmp_path, monkeypat
     _make_item(journal, "A/legacy_private", "vidlegacy01")
     _make_item(journal, "A/runtime_private", "vidruntime1")
     legacy = journal / transcription_status.SRC_PREFIX / "private_videos.json"
-    legacy.write_text(
-        json.dumps({"videos": [{"video_id": "vidlegacy01"}]}), encoding="utf-8"
-    )
+    legacy.write_text(json.dumps({"videos": [{"video_id": "vidlegacy01"}]}), encoding="utf-8")
     runtime = tmp_path / "private_videos.json"
     runtime.write_text(
         json.dumps({"private_video_ids": ["zzzzprivate", "aaprivate1", "vidruntime1"]}),

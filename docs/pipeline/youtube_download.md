@@ -36,6 +36,10 @@ If you encounter `HTTP Error 403: Forbidden`, YouTube is blocking your IP or cli
 3. **Slow Down**: Use `--delay 5` or `--delay 10` to reduce request rate.
 4. **Wait**: YouTube temp-bans usually expire in 1-24 hours.
 
+## Incremental manifest updates
+
+The downloader merges results by video ID and asset type before atomically replacing the manifest. An audio-only run keeps the prior transcript and video records. A new result replaces the previous result for the same asset, including a failed attempt.
+
 ## Architecture
 
 ```text

@@ -164,9 +164,7 @@ def load_rows(
             from journal_utilities.utils.atomic import atomic_write_text
 
             items = fetch_table_rows()
-            atomic_write_text(
-                cache_path, json.dumps({"items": items}, ensure_ascii=False)
-            )
+            atomic_write_text(cache_path, json.dumps({"items": items}, ensure_ascii=False))
             return items, f"api ({len(items)} rows, cached to {cache_path.name})"
         except CodaAuthError as exc:
             logger.warning("coda fetch skipped: %s", exc)

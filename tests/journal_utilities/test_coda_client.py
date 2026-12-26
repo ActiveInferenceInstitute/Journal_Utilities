@@ -53,7 +53,9 @@ class TestFetchTableRows:
         monkeypatch.setattr(coda_client, "_open_url", fake_open)
         with pytest.raises(ValueError, match="off-origin"):
             coda_client.fetch_table_rows(doc_id="D", table_id="T", token="tok")
-        assert seen == ["https://coda.io/apis/v1/docs/D/tables/T/rows?limit=200&useColumnNames=true"]
+        assert seen == [
+            "https://coda.io/apis/v1/docs/D/tables/T/rows?limit=200&useColumnNames=true"
+        ]
 
     def test_non_https_next_page_link_is_rejected(self, monkeypatch):
         first = {"items": [], "nextPageLink": "http://coda.io/apis/v1/next"}

@@ -88,10 +88,7 @@ class ChatSession:
             selected.append(message)
             total += len(message.content)
         selected.reverse()
-        return [
-            {"role": m.role, "content": m.content}
-            for m in [*system, *selected]
-        ]
+        return [{"role": m.role, "content": m.content} for m in [*system, *selected]]
 
 
 # ---------------------------------------------------------------------------
@@ -184,9 +181,7 @@ class ChatEngine:
         """Return True when *session_id* names an in-memory session."""
         return session_id in self.sessions
 
-    def _request_messages(
-        self, session: ChatSession, full_message: str
-    ) -> list[dict[str, str]]:
+    def _request_messages(self, session: ChatSession, full_message: str) -> list[dict[str, str]]:
         """Prompt messages for one request; RAG context is never persisted."""
         return [*session.to_ollama_messages(), {"role": "user", "content": full_message}]
 
@@ -333,9 +328,7 @@ class ChatEngine:
                 ) as resp:
                     if resp.status_code >= 400:
                         body = (await resp.aread()).decode("utf-8", errors="replace")
-                        logger.error(
-                            "Ollama stream error %d: %s", resp.status_code, body[:300]
-                        )
+                        logger.error("Ollama stream error %d: %s", resp.status_code, body[:300])
                         failed = True
                         yield f"data: {json.dumps({'type': 'error', 'message': 'Streaming error from the Ollama model.'})}\n\n"
                     else:

@@ -56,6 +56,10 @@ def test_total_duration_matches_words_over_wpm(tmp_path: Path) -> None:
     wpm = 150
     segments = parse_txt_to_segments(path, wpm=wpm)
 
+    starts = [float(segment["start"]) for segment in segments]
+    assert len(starts) == 20
+    assert starts[0] == 0.0
+    assert all(right > left for left, right in zip(starts, starts[1:], strict=False))
     total = float(segments[-1]["start"]) + float(segments[-1]["duration"])
     expected = len(words) / wpm * 60.0
     assert abs(total - expected) <= expected * 0.01  # within 1% tolerance
