@@ -57,6 +57,40 @@ def test_translate_srt_falls_back_to_source_when_api_fails(monkeypatch):
     )
 
 
+def test_translate_srt_preserves_numeric_only_cue_text(monkeypatch):
+    srt = (
+        "1\r\n00:00:02,940 --> 00:00:05,939\r\n1984\r\n\r\n"
+        "2\r\n00:00:17,359 --> 00:00:20,520\r\ngood morning\r\n"
+    )
+    monkeypatch.setattr(
+        "translate_subtitles_openrouter.translate_batch",
+        lambda texts, lang, model, api_key, base_url, max_tokens=16000: texts,
+    )
+    out, fallbacks, cues = translate_srt(srt, "es", "m", "k", "http://x", 60, 2)
+    assert fallbacks == 0 and cues == 2
+    assert "1984" in out
+
+
+def test_main_returns_nonzero_when_a_file_translation_fails(tmp_path, monkeypatch, capsys):
+    from translate_subtitles_openrouter import main
+
+    journal = tmp_path / "journal"
+    item = journal / "data/video/activeinferenceinstitute/Series/Item_001"
+    (item / "captions").mkdir(parents=True)
+    (item / "captions" / "V.en.srt").write_text(SRT, encoding="utf-8")
+
+    monkeypatch.setattr("sys.argv", ["prog", "--journal", str(journal), "--lang", "es"])
+    monkeypatch.setattr("translate_subtitles_openrouter.load_api_key", lambda: "k")
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("provider down")
+
+    monkeypatch.setattr("translate_subtitles_openrouter.translate_srt", boom)
+
+    assert main() == 1
+    assert "failed file" in capsys.readouterr().out
+
+
 def test_load_api_key_requires_env_or_repo_env(monkeypatch, tmp_path):
     from translate_subtitles_openrouter import load_api_key  # noqa: E402
 

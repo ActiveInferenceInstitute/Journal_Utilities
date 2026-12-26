@@ -30,6 +30,7 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "src"))
 SRC_PREFIX = "data/video/activeinferenceinstitute"
 SALVAGE_NAME = "youtube_captions.txt"
 
@@ -130,13 +131,18 @@ def process_item(item_dir: Path, meta: dict, apply: bool) -> dict | None:
         action = "upgrade+salvage"
 
     if apply:
+        from journal_utilities.utils.atomic import atomic_write_text, atomic_write_texts
+
         if action == "upgrade+salvage":
             captions_dir = item_dir / "captions"
             captions_dir.mkdir(exist_ok=True)
             salvage = captions_dir / SALVAGE_NAME
             if not salvage.exists():
-                salvage.write_text(old_txt, encoding="utf-8")
-        tx_path.write_text(new_txt, encoding="utf-8")
+                atomic_write_texts([(salvage, old_txt), (tx_path, new_txt)])
+            else:
+                atomic_write_text(tx_path, new_txt)
+        else:
+            atomic_write_text(tx_path, new_txt)
     return {"action": action, "unmapped": unmapped}
 
 

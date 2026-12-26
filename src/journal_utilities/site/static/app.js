@@ -40,8 +40,14 @@ const LANGUAGE_LABELS = {
     'zh-Hant': 'Chinese Traditional (繁體中文)',
 };
 
+/** Finite, non-negative seconds only — cue timing enters attributes and text. */
+function safeTime(value) {
+    const seconds = Number(value);
+    return Number.isFinite(seconds) && seconds >= 0 ? seconds : 0;
+}
+
 function formatTime(seconds) {
-    if (isNaN(seconds) || seconds === null) return '00:00';
+    seconds = safeTime(seconds);
     const h = Math.floor(seconds / 3600);
     const m = Math.floor((seconds % 3600) / 60);
     const s = Math.floor(seconds % 60);
@@ -62,10 +68,19 @@ function parseTimeToSeconds(timeStr) {
     return parseFloat(timeStr) || 0;
 }
 
+/** Attribute-safe HTML escaping: textContent/innerHTML does not escape quotes. */
 function escapeHtml(str) {
-    const div = document.createElement('div');
-    div.textContent = str || '';
-    return div.innerHTML;
+    return String(str == null ? '' : str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+/** Only canonical 11-character YouTube ids may enter player URLs or HTML. */
+function safeVideoId(id) {
+    return /^[A-Za-z0-9_-]{11}$/.test(String(id || '')) ? String(id) : '';
 }
 
 let isYouTubeApiReady = false;
@@ -276,8 +291,9 @@ function updateVideoGrid() {
 }
 
 function renderVideoCard(item) {
-    const primaryVid = (item.video_ids && item.video_ids.length > 0) ? item.video_ids[0] : '';
+    const primaryVid = (item.video_ids && item.video_ids.length > 0) ? safeVideoId(item.video_ids[0]) : '';
     const thumbUrl = primaryVid ? `https://img.youtube.com/vi/${primaryVid}/mqdefault.jpg` : '';
+    const itemKey = encodeURIComponent(item.id).replace(/'/g, '%27');
 
     const langBadges = (item.languages || []).slice(0, 4).map(l => `
         <span class="lang-tag">${escapeHtml(l)}</span>
@@ -286,10 +302,10 @@ function renderVideoCard(item) {
     const guestsList = (item.guests && item.guests.length > 0) ? item.guests.join(', ') : '';
 
     return `
-        <div class="video-card" onclick="window.location.hash='#/item/${encodeURIComponent(item.id)}'" role="button" tabindex="0" aria-label="Open ${escapeHtml(item.title)}">
+        <div class="video-card" onclick="window.location.hash='#/item/${itemKey}'" role="button" tabindex="0" aria-label="Open ${escapeHtml(item.title)}">
             <div class="card-thumbnail">
-                ${thumbUrl ? `<img src="${thumbUrl}" alt="Thumbnail for ${escapeHtml(item.title)}" loading="lazy">` : ''}
-                ${item.parts_count > 1 ? `<span class="card-badge">${item.parts_count} parts</span>` : ''}
+                ${thumbUrl ? `<img src="${escapeHtml(thumbUrl)}" alt="Thumbnail for ${escapeHtml(item.title)}" loading="lazy">` : ''}
+                ${item.parts_count > 1 ? `<span class="card-badge">${escapeHtml(item.parts_count)} parts</span>` : ''}
             </div>
             <div class="card-body">
                 <span class="card-series">${escapeHtml(item.series)}</span>
@@ -351,7 +367,8 @@ function renderCurrentItemDOM() {
     const item = state.currentItem;
     const parts = item.parts || [];
     const currentPart = parts[state.currentPartIndex] || {};
-    const videoId = currentPart.video_id || (parts.length > 0 ? parts[0].video_id : '');
+    const rawVideoId = currentPart.video_id || (parts.length > 0 ? parts[0].video_id : '');
+    const videoId = safeVideoId(rawVideoId);
 
     const translationLangs = Object.keys(item.translations || {});
     const sessions = item.sessions || [];
@@ -394,7 +411,7 @@ function renderCurrentItemDOM() {
                         <div class="chapters-card__title">📑 Chapters / Sessions</div>
                         <div class="chapters-list">
                             ${currentSessions.map(s => `
-                                <div class="chapter-item" data-start="${parseTimeToSeconds(s.start)}">
+                                <div class="chapter-item" data-start="${safeTime(parseTimeToSeconds(s.start))}">
                                     <span class="chapter-time">⏱ ${escapeHtml(s.start)}</span>
                                     <span class="chapter-label">${escapeHtml(s.title || s.session_name)}</span>
                                 </div>
@@ -428,7 +445,7 @@ function renderCurrentItemDOM() {
                             </option>
                             ${translationLangs.map(l => `
                                 <option value="${escapeHtml(l)}" ${state.currentLanguage === l ? 'selected' : ''}>
-                                    ${LANGUAGE_LABELS[l] || l}
+                                    ${escapeHtml(LANGUAGE_LABELS[l] || l)}
                                 </option>
                             `).join('')}
                         </select>
@@ -504,15 +521,19 @@ function renderTranscriptCues() {
         if (!transObj || !transObj.cues || transObj.cues.length === 0) {
             return `<p class="text-muted">No translated cues available for this part.</p>`;
         }
-        return transObj.cues.map((c) => `
-            <div class="cue-row" data-start="${c.start}" data-end="${c.end}" role="button" tabindex="0">
+        return transObj.cues.map((c) => {
+            const start = safeTime(c.start);
+            const end = safeTime(c.end);
+            return `
+            <div class="cue-row" data-start="${start}" data-end="${end}" role="button" tabindex="0">
                 <div class="cue-meta">
-                    <span class="cue-time">⏱ ${formatTime(c.start)}</span>
+                    <span class="cue-time">⏱ ${formatTime(start)}</span>
                     <span class="cue-speaker">Translation (${escapeHtml(state.currentLanguage)})</span>
                 </div>
                 <div class="cue-text">${escapeHtml(c.text)}</div>
             </div>
-        `).join('');
+        `;
+        }).join('');
     }
 
     const currentTrans = (item.transcripts || [])[state.currentPartIndex] || (item.transcripts || [])[0];
@@ -521,10 +542,12 @@ function renderTranscriptCues() {
 
         return currentTrans.segments.map(seg => {
             const speakerName = speakersMap[seg.speaker] || seg.speaker || 'Speaker';
+            const start = safeTime(seg.start);
+            const end = safeTime(seg.end);
             return `
-                <div class="cue-row" data-start="${seg.start}" data-end="${seg.end}" role="button" tabindex="0">
+                <div class="cue-row" data-start="${start}" data-end="${end}" role="button" tabindex="0">
                     <div class="cue-meta">
-                        <span class="cue-time">⏱ ${formatTime(seg.start)}</span>
+                        <span class="cue-time">⏱ ${formatTime(start)}</span>
                         <span class="cue-speaker">👤 ${escapeHtml(speakerName)}</span>
                     </div>
                     <div class="cue-text">${escapeHtml(seg.text)}</div>

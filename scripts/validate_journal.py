@@ -25,10 +25,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
+
+CANONICAL_VIDEO_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 
 try:  # Works both as ``python scripts/...`` and as an imported module.
     from scripts.generate_journal_indexes import (
@@ -130,6 +133,8 @@ def _load_manifest(path: Path, report: ValidationReport) -> set[str] | None:
         video_id = video["id"].strip()
         if not video_id:
             report.error(f"manifest.videos[{index}]: blank id")
+        elif not CANONICAL_VIDEO_ID.fullmatch(video_id):
+            report.error(f"manifest.videos[{index}]: non-canonical video id {video_id!r}")
         elif video_id in ids:
             report.error(f"manifest: duplicate video id {video_id!r}")
         ids.add(video_id)
@@ -177,6 +182,8 @@ def _validate_metadata(journal: Path, report: ValidationReport) -> list[tuple[Pa
             video_id = part.get("video_id")
             if not isinstance(video_id, str) or not video_id.strip():
                 report.error(f"{part_location}: missing non-empty video_id")
+            elif not CANONICAL_VIDEO_ID.fullmatch(video_id):
+                report.error(f"{part_location}: non-canonical video_id {video_id!r}")
             url = part.get("url")
             if not _is_http_url(url):
                 report.error(f"{part_location}.url: expected an absolute http(s) URL")

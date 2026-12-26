@@ -153,6 +153,21 @@ def test_output_corpus_manifests_are_well_formed() -> None:
         assert all(count <= 1000 for count in per_asset.values()), per_asset
 
 
+def test_private_registry_and_database_are_gitignored() -> None:
+    """Runtime private/DB state must never be committable at any path."""
+    for path in (
+        "data/private_videos.json",
+        "journal/data/video/activeinferenceinstitute/private_videos.json",
+        "data/database/db/main",
+    ):
+        result = subprocess.run(
+            ["git", "check-ignore", "-q", path],
+            cwd=Path(__file__).resolve().parents[1],
+            capture_output=True,
+        )
+        assert result.returncode == 0, f"{path} is not ignored"
+
+
 def test_output_simple_and_state_files_are_addable() -> None:
     """New compact previews and aggregate state files must not need `git add -f`."""
     for path in (

@@ -172,10 +172,13 @@ ignore = ["E501", "UP042"]
 testpaths = ["tests"]
 asyncio_mode = "auto"
 python_files = ["test_*.py"]
+markers = [
+    "live: requires live external services (Cohere, network); excluded from the default/gate selection",
+]
 # Coverage is opt-in: the `test` gate arm stays fast, and `test-full` (plus
 # `uv run pytest --cov=src`) is where coverage is measured. Keep `-v` so a bare
-# pytest run still names each test.
-addopts = "-v"
+# pytest run still names each test. Live API tests are opt-in via `-m live`.
+addopts = "-v -m 'not live'"
 
 [tool.coverage.report]
 # Issue 004: the #81 receipt (fd43a06) measured TOTAL 5156 statements, 2025

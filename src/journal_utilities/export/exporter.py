@@ -9,6 +9,7 @@ episode, speakers, duration, URL, views) is loaded from
 ``channel_videos.json`` and included in every export header.
 """
 
+import html as html_lib
 import json
 import logging
 import re
@@ -321,39 +322,41 @@ def _to_html(
     escaped = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
     # Metadata values also flow into the HTML document — escape them too so a
     # title/URL from upstream metadata can never inject markup into the export.
-    escaped_title = (
-        display_title.replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-        .replace('"', "&quot;")
-    )
+    escaped_title = html_lib.escape(str(display_title), quote=True)
     paragraphs = "\n".join(f"<p>{line}</p>" if line.strip() else "" for line in escaped.split("\n"))
 
-    # Build metadata lines
+    def _esc(value: object) -> str:
+        return html_lib.escape(str(value), quote=True)
+
+    # Build metadata lines — every metadata field is escaped before insertion.
     meta_parts: list[str] = []
     if meta.get("category"):
-        meta_parts.append(f"Category: {meta['category']}")
+        meta_parts.append(f"Category: {_esc(meta['category'])}")
     if meta.get("series"):
-        ep = f" &middot; Episode {meta['episode']}" if meta.get("episode") else ""
-        meta_parts.append(f"Series: {meta['series']}{ep}")
+        ep = f" &middot; Episode {_esc(meta['episode'])}" if meta.get("episode") else ""
+        meta_parts.append(f"Series: {_esc(meta['series'])}{ep}")
     if meta.get("speakers"):
-        meta_parts.append(f"Speakers: {', '.join(meta['speakers'])}")
+        speakers = meta["speakers"]
+        speaker_text = (
+            ", ".join(str(s) for s in speakers) if isinstance(speakers, list) else str(speakers)
+        )
+        meta_parts.append(f"Speakers: {_esc(speaker_text)}")
     if meta.get("duration"):
-        meta_parts.append(f"Duration: {meta['duration']}")
+        meta_parts.append(f"Duration: {_esc(meta['duration'])}")
     if meta.get("views") is not None:
-        meta_parts.append(f"Views: {meta['views']:,}")
+        try:
+            views = f"{int(meta['views']):,}"
+        except (TypeError, ValueError):
+            views = _esc(meta["views"])
+        meta_parts.append(f"Views: {views}")
     meta_html = " &middot; ".join(meta_parts) if meta_parts else "Exported from Journal-Utilities"
 
     url_link = ""
     if meta.get("url"):
-        meta_url = meta["url"]
-        escaped_url = (
-            meta_url.replace("&", "&amp;")
-            .replace("<", "&lt;")
-            .replace(">", "&gt;")
-            .replace('"', "&quot;")
-        )
-        url_link = f'<div class="meta"><a href="{escaped_url}">{escaped_url}</a></div>'
+        meta_url = str(meta["url"])
+        escaped_url = html_lib.escape(meta_url, quote=True)
+        if meta_url.startswith(("http://", "https://")):
+            url_link = f'<div class="meta"><a href="{escaped_url}">{escaped_url}</a></div>'
 
     html = f"""<!DOCTYPE html>
 <html lang="en">

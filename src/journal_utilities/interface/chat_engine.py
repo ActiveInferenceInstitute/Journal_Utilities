@@ -24,6 +24,8 @@ OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "gemma3:4b")
 MAX_CONTEXT_CHARS = int(os.getenv("CHAT_MAX_CONTEXT", "8000"))
 MAX_HISTORY = int(os.getenv("CHAT_MAX_HISTORY", "10"))
+# Cap the total characters of retained prompt history sent to Ollama.
+MAX_HISTORY_CHARS = int(os.getenv("CHAT_MAX_HISTORY_CHARS", "32000"))
 # Upper bound on in-memory chat sessions. session_id is client-supplied and
 # unbounded growth is a memory-exhaustion denial of service; when the cap is
 # reached the oldest session is evicted (FIFO).
@@ -75,8 +77,18 @@ class ChatSession:
             self.messages = system_msgs + other_msgs[-MAX_HISTORY:]
 
     def to_ollama_messages(self) -> list[dict[str, str]]:
-        """Convert to Ollama API format."""
-        return [{"role": m.role, "content": m.content} for m in self.messages]
+        """Convert to Ollama API format, bounded by total history characters."""
+        system = [m for m in self.messages if m.role == "system"]
+        others = [m for m in self.messages if m.role != "system"]
+        selected: list[ChatMessage] = []
+        total = sum(len(m.content) for m in system)
+        for message in reversed(others):
+            if selected and total + len(message.content) > MAX_HISTORY_CHARS:
+                break
+            selected.append(message)
+            total += len(message.content)
+        selected.reverse()
+        return [{"role": m.role, "content": m.content} for m in [*system, *selected]]
 
 
 # ---------------------------------------------------------------------------
@@ -165,6 +177,14 @@ class ChatEngine:
             "message": "Ollama is not running. Start it with: ollama serve",
         }
 
+    def has_session(self, session_id: str) -> bool:
+        """Return True when *session_id* names an in-memory session."""
+        return session_id in self.sessions
+
+    def _request_messages(self, session: ChatSession, full_message: str) -> list[dict[str, str]]:
+        """Prompt messages for one request; RAG context is never persisted."""
+        return [*session.to_ollama_messages(), {"role": "user", "content": full_message}]
+
     def get_or_create_session(self, session_id: str) -> ChatSession:
         """Get existing session or create new one (bounded, FIFO eviction)."""
         if session_id not in self.sessions:
@@ -211,16 +231,15 @@ class ChatEngine:
         if use_rag and self.search_index:
             context, context_ids = self._build_rag_context(user_message)
 
-        # Construct user message with context
+        # Construct user message with context for this request only; the
+        # stored turn keeps the bare user text so RAG excerpts do not
+        # accumulate across turns.
         full_message = user_message
         if context:
             full_message = (
                 f"Here are relevant transcript excerpts:\n\n{context}\n\n"
                 f"User question: {user_message}"
             )
-
-        session.add_message("user", full_message)
-        session.context_video_ids = context_ids
 
         # Call Ollama. Probe availability once, then reuse the persisted
         # model selection across requests.
@@ -234,14 +253,18 @@ class ChatEngine:
                     f"{OLLAMA_BASE_URL}/api/chat",
                     json={
                         "model": current_model,
-                        "messages": session.to_ollama_messages(),
+                        "messages": self._request_messages(session, full_message),
                         "stream": False,
                     },
                 )
                 resp.raise_for_status()
                 data = resp.json()
+                if isinstance(data, dict) and data.get("error"):
+                    raise RuntimeError(str(data["error"]))
                 assistant_msg = data.get("message", {}).get("content", "")
+                session.add_message("user", user_message)
                 session.add_message("assistant", assistant_msg)
+                session.context_video_ids = context_ids
                 return {
                     "response": assistant_msg,
                     "context_video_ids": context_ids,
@@ -276,15 +299,13 @@ class ChatEngine:
         # Yield context info first
         yield f"data: {json.dumps({'type': 'context', 'video_ids': context_ids})}\n\n"
 
-        # Construct user message with context
+        # Construct user message with context for this request only.
         full_message = user_message
         if context:
             full_message = (
                 f"Here are relevant transcript excerpts:\n\n{context}\n\n"
                 f"User question: {user_message}"
             )
-
-        session.add_message("user", full_message)
 
         # Stream from Ollama. Probe availability once, then reuse the persisted
         # model selection across requests.
@@ -293,6 +314,7 @@ class ChatEngine:
         current_model = getattr(self, "current_model", OLLAMA_MODEL)
 
         full_response = ""
+        failed = False
         try:
             async with httpx.AsyncClient(timeout=120.0) as client:
                 async with client.stream(
@@ -300,25 +322,39 @@ class ChatEngine:
                     f"{OLLAMA_BASE_URL}/api/chat",
                     json={
                         "model": current_model,
-                        "messages": session.to_ollama_messages(),
+                        "messages": self._request_messages(session, full_message),
                         "stream": True,
                     },
                 ) as resp:
-                    async for line in resp.aiter_lines():
-                        if not line.strip():
-                            continue
-                        try:
-                            chunk = json.loads(line)
-                            token = chunk.get("message", {}).get("content", "")
-                            if token:
-                                full_response += token
-                                yield f"data: {json.dumps({'type': 'token', 'content': token})}\n\n"
-                            if chunk.get("done"):
-                                break
-                        except json.JSONDecodeError:
-                            continue
+                    if resp.status_code >= 400:
+                        body = (await resp.aread()).decode("utf-8", errors="replace")
+                        logger.error("Ollama stream error %d: %s", resp.status_code, body[:300])
+                        failed = True
+                        yield f"data: {json.dumps({'type': 'error', 'message': 'Streaming error from the Ollama model.'})}\n\n"
+                    else:
+                        async for line in resp.aiter_lines():
+                            if not line.strip():
+                                continue
+                            try:
+                                chunk = json.loads(line)
+                                if isinstance(chunk, dict) and chunk.get("error"):
+                                    logger.error("Ollama stream error payload: %s", chunk["error"])
+                                    failed = True
+                                    yield f"data: {json.dumps({'type': 'error', 'message': 'Streaming error from the Ollama model.'})}\n\n"
+                                    break
+                                token = chunk.get("message", {}).get("content", "")
+                                if token:
+                                    full_response += token
+                                    yield f"data: {json.dumps({'type': 'token', 'content': token})}\n\n"
+                                if chunk.get("done"):
+                                    break
+                            except json.JSONDecodeError:
+                                continue
 
-            session.add_message("assistant", full_response)
+            if not failed:
+                session.add_message("user", user_message)
+                session.add_message("assistant", full_response)
+                session.context_video_ids = context_ids
 
         except Exception as exc:
             logger.error("Ollama stream error: %s", exc)

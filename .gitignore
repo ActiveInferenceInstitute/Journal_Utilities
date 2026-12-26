@@ -20,6 +20,10 @@ data/output/audio/
 # Sensitive: browser cookies extracted by yt-dlp (NEVER commit)
 cookies.txt
 
+# Private/unlisted video registries (runtime canonical: data/private_videos.json)
+private_videos.json
+data/database/
+
 # Runtime state for the translation watchdog
 .translate_tb_watchdog.lock*
 

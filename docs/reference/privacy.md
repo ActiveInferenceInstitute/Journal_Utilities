@@ -37,19 +37,24 @@ Public names of **speakers, guests, and Institute staff** appear in transcripts 
 
 ## Local operator privacy
 
-The repo's `.env` and the cached OAuth token file (`.youtube_token.json`) are
-gitignored and excluded from the secret baseline — never committed, never
-published. Generated bulk artifacts under `data/output/` are working state and
-never published; only curated journal content reaches the public site. The
-experimental RAG/chat stack (`rag` extra) binds to `127.0.0.1` and is intended
-for local use; it has no public endpoint.
+The repo's `.env`, cached OAuth token file (`.youtube_token.json`), private-video
+registry (`data/private_videos.json`), and local SurrealDB directory
+(`data/database/`) are gitignored and excluded from the secret baseline — never
+committed, never published. Generated bulk artifacts under `data/output/` are
+working state and are not published; the compact previews and small aggregate
+state files deliberately tracked by `.gitignore` (`*.simple.json`,
+`*.simple.txt`, `channel_videos.json`, `download_manifest.json`) are the
+public-reviewed corpus state. Only curated journal content reaches the public
+site. The experimental RAG/chat stack (`rag` extra) binds to `127.0.0.1` by
+default and is intended for local use; it has no public endpoint.
 
 ## Data retention
 
 - Journal content (metadata, transcripts, captions, translations) is retained indefinitely as a **CC-BY-4.0** public research corpus, with per-file provenance (`previous_paths`, `{source, model, generated_at}`) recorded in `metadata.json`.
-- Machine-local working files (`data/output/*.json`, `yt_backup/`, logs) are
-reproducible intermediate state and are never published; they can be deleted at
-any time without harming the journal.
+- Machine-local working files (`data/output/*.json` outside the tracked compact
+  previews/aggregates above, `yt_backup/`, logs) are reproducible intermediate
+  state and are never published; they can be deleted at any time without harming
+  the journal.
 - Data read from the YouTube API and kept locally (pre-update snapshots, audit
 reports, cached view counts) is refreshed or deleted within 30 days, as the
 [Developer Policies](https://developers.google.com/youtube/terms/developer-policies)

@@ -30,14 +30,38 @@ class TestFetchTableRows:
         }
         seen_auth = []
 
-        def fake_urlopen(req, timeout=None):
+        def fake_open(opener, req):
             seen_auth.append(req.get_header("Authorization"))
             return _response(pages[req.full_url])
 
-        monkeypatch.setattr(coda_client.urllib.request, "urlopen", fake_urlopen)
+        monkeypatch.setattr(coda_client, "_open_url", fake_open)
         rows = coda_client.fetch_table_rows(doc_id="D", table_id="T", token="tok")
         assert [r["name"] for r in rows] == ["row1", "row2"]
         assert seen_auth == ["Bearer tok", "Bearer tok"]
+
+    def test_hostile_next_page_link_is_rejected_before_token_leak(self, monkeypatch):
+        first = {
+            "items": [{"name": "row1"}],
+            "nextPageLink": "https://attacker.example/steal",
+        }
+        seen = []
+
+        def fake_open(opener, req):
+            seen.append(req.full_url)
+            return _response(first)
+
+        monkeypatch.setattr(coda_client, "_open_url", fake_open)
+        with pytest.raises(ValueError, match="off-origin"):
+            coda_client.fetch_table_rows(doc_id="D", table_id="T", token="tok")
+        assert seen == [
+            "https://coda.io/apis/v1/docs/D/tables/T/rows?limit=200&useColumnNames=true"
+        ]
+
+    def test_non_https_next_page_link_is_rejected(self, monkeypatch):
+        first = {"items": [], "nextPageLink": "http://coda.io/apis/v1/next"}
+        monkeypatch.setattr(coda_client, "_open_url", lambda opener, req: _response(first))
+        with pytest.raises(ValueError, match="non-HTTPS"):
+            coda_client.fetch_table_rows(doc_id="D", table_id="T", token="tok")
 
     def test_missing_token_raises(self, monkeypatch):
         monkeypatch.delenv("CODA_API_TOKEN", raising=False)

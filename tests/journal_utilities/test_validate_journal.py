@@ -130,6 +130,20 @@ def test_manifest_extras_are_warning_unless_strict(tmp_path: Path):
     assert any("absent from manifest" in error for error in strict_report.errors)
 
 
+def test_non_canonical_video_ids_are_rejected(tmp_path: Path):
+    journal = tmp_path / "journal"
+    utilities = tmp_path / "utilities"
+    _write_item(journal, "Series/Item", ["short"])
+    update_indexes(journal)
+    manifest = _write_manifest(utilities, ["short"])
+
+    report = validate_journal(journal, manifest)
+
+    assert not report.ok
+    assert any("non-canonical video_id" in error for error in report.errors)
+    assert any("non-canonical video id" in error for error in report.errors)
+
+
 def test_malformed_metadata_is_reported_without_crashing(tmp_path: Path):
     journal = tmp_path / "journal"
     item_dir = journal / SRC / "Series" / "Item"

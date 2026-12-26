@@ -20,6 +20,7 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "src"))
 JOURNAL = REPO.parent / "ActiveInferenceJournal"
 SRC_PREFIX = "data/video/activeinferenceinstitute"
 MANIFEST = REPO / "data/output/channel_videos.json"
@@ -49,14 +50,10 @@ def main() -> int:
 
     today = _date.today().isoformat()
 
+    from journal_utilities.youtube.youtube import load_registered_private_video_ids
+
     root = args.journal / SRC_PREFIX
-    private_path = root / "private_videos.json"
-    private = (
-        json.loads(private_path.read_text(encoding="utf-8")).get("videos", [])
-        if private_path.exists()
-        else []
-    )
-    private_ids = {v["video_id"] for v in private if v.get("video_id")}
+    private_ids = load_registered_private_video_ids(args.journal)
 
     buckets = {"missing": [], "captions_only": [], "diarized": [], "scheduled": [], "excluded": []}
     covered_ids: set[str] = set()
@@ -102,7 +99,7 @@ def main() -> int:
     print(
         f"channel videos w/o item:{len(no_item):>4}  (manifest from {manifest_age} — re-enumerate for newer videos)"
     )
-    print(f"registered private ids: {len(private):>4}")
+    print(f"registered private ids: {len(private_ids):>4}")
     for rel in buckets["missing"]:
         print(f"  MISSING  {rel}")
     for rel in buckets["excluded"]:
@@ -120,7 +117,7 @@ def main() -> int:
                     "captions_only": buckets["captions_only"],
                     "diarized_count": len(buckets["diarized"]),
                     "no_item": no_item,
-                    "private": private,
+                    "private": sorted(private_ids),
                 },
                 indent=2,
                 ensure_ascii=False,

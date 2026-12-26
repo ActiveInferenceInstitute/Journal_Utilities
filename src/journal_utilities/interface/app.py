@@ -12,6 +12,7 @@ import re
 import secrets
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
+from ipaddress import ip_address
 from pathlib import Path
 from typing import Any
 
@@ -31,27 +32,47 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 STATIC_DIR = Path(__file__).parent / "static"
+DEFAULT_HOST = "127.0.0.1"
 
 ALLOWED_ORIGINS_ENV = "JOURNAL_UI_ALLOWED_ORIGINS"
 CHAT_TOKEN_ENV = "JOURNAL_UI_CHAT_TOKEN"
-DEFAULT_ALLOWED_ORIGINS = (
-    "http://localhost:8000",
-    "http://127.0.0.1:8000",
-)
 
 
-def configured_allowed_origins() -> list[str]:
+def _local_origins(host: str | None, port: int | None) -> list[str]:
+    if port is None:
+        env_port = os.getenv("PORT", "").strip()
+        port = int(env_port) if env_port.isdecimal() else 8000
+    if port == 0:  # The OS will select an ephemeral port; there is no fixed origin.
+        return []
+
+    hosts = ["localhost", DEFAULT_HOST]
+    if host is None:
+        host = os.getenv("HOST", "").strip()
+    if host and host not in hosts:
+        try:
+            address = ip_address(host)
+        except ValueError:
+            pass
+        else:
+            if address.is_loopback:
+                hosts.append(f"[{address}]" if address.version == 6 else str(address))
+
+    suffix = "" if port == 80 else f":{port}"
+    return [f"http://{local_host}{suffix}" for local_host in hosts]
+
+
+def configured_allowed_origins(*, host: str | None = None, port: int | None = None) -> list[str]:
     """Return explicit trusted CORS origins (never a wildcard)."""
-    raw = os.getenv(ALLOWED_ORIGINS_ENV)
+    env_name = ALLOWED_ORIGINS_ENV
+    raw = os.getenv(env_name)
     if raw is None:
-        origins = list(DEFAULT_ALLOWED_ORIGINS)
-        port = os.getenv("PORT")
-        if port and port.isdigit():
-            origins.extend(f"http://{host}:{port}" for host in ("localhost", "127.0.0.1"))
-        return origins
-    origins = [origin.strip() for origin in raw.split(",") if origin.strip()]
-    if any(origin == "*" for origin in origins):
-        raise ValueError(f"{ALLOWED_ORIGINS_ENV} must list explicit origins; '*' is not allowed")
+        env_name = "CORS_ALLOW_ORIGINS"
+        raw = os.getenv(env_name, "").strip() or None
+    if raw is None:
+        return _local_origins(host, port)
+    origins = [origin.rstrip("/") for entry in raw.split(",") if (origin := entry.strip())]
+    if "*" in origins:
+        raise ValueError(f"{env_name} must list explicit origins; '*' is not allowed")
     return origins
 
 
@@ -79,6 +100,9 @@ class _ChatRequest(BaseModel):
 
 async def _read_chat_request(request: Request, *, require_message: bool) -> _ChatRequest:
     """Bound retained bytes before JSON decoding, independent of Content-Length."""
+    media_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if media_type != "application/json":
+        raise HTTPException(status_code=415, detail="Content-Type must be application/json")
     declared = request.headers.get("content-length")
     if declared is not None:
         try:
@@ -107,12 +131,20 @@ async def _read_chat_request(request: Request, *, require_message: bool) -> _Cha
     return payload
 
 
-def create_app(data_dir: Path | None = None) -> FastAPI:
+def create_app(
+    data_dir: Path | None = None, *, host: str | None = None, port: int | None = None
+) -> FastAPI:
     """Create and configure the FastAPI application."""
     # Initialize data loader and chat engine
     loader = DataLoader(data_dir=data_dir)
     chat_engine = ChatEngine()
     chat_token = os.getenv(CHAT_TOKEN_ENV, "").strip() or secrets.token_urlsafe(32)
+
+    def resolve_session(requested: str) -> str:
+        """Reuse a known server-issued id, otherwise mint an unguessable one."""
+        if requested and chat_engine.has_session(requested):
+            return requested
+        return "chat_" + secrets.token_urlsafe(24)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -132,14 +164,14 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
 
     app.state.chat_token = chat_token
 
-    # CORS is limited to explicit trusted origins (localhost by default). The
-    # SPA uses no cookies/credentials, so allow_credentials stays False.
+    # The SPA uses no cookies, and the request Host header never grants CORS access.
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=configured_allowed_origins(),
+        allow_origins=configured_allowed_origins(host=host, port=port),
         allow_credentials=False,
         allow_methods=["GET", "POST"],
         allow_headers=["Content-Type", "X-Chat-Token"],
+        expose_headers=["X-Chat-Session-Id"],
     )
 
     # ------------------------------------------------------------------
@@ -358,17 +390,25 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
         """Send a validated, bounded chat message (non-streaming)."""
         payload = await _read_chat_request(request, require_message=True)
         await _require_chat_token(request)
-        return await chat_engine.chat(payload.session_id, payload.message, use_rag=payload.use_rag)
+        session_id = resolve_session(payload.session_id)
+        result = await chat_engine.chat(session_id, payload.message, use_rag=payload.use_rag)
+        result["session_id"] = session_id
+        return result
 
     @app.post("/api/chat/stream")
     async def chat_stream(request: Request) -> StreamingResponse:
         """Validate completely before opening a streaming response."""
         payload = await _read_chat_request(request, require_message=True)
         await _require_chat_token(request)
+        session_id = resolve_session(payload.session_id)
         return StreamingResponse(
-            chat_engine.chat_stream(payload.session_id, payload.message, use_rag=payload.use_rag),
+            chat_engine.chat_stream(session_id, payload.message, use_rag=payload.use_rag),
             media_type="text/event-stream",
-            headers={"Cache-Control": "no-cache", "Connection": "keep-alive"},
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Chat-Session-Id": session_id,
+            },
         )
 
     @app.post("/api/chat/clear")
@@ -410,8 +450,8 @@ def main() -> None:
     """Run the development server."""
     import uvicorn
 
-    port = int(os.getenv("PORT", "8000"))
-    host = os.getenv("HOST", "127.0.0.1")
+    port = int(os.getenv("PORT", "").strip() or "8000")
+    host = os.getenv("HOST", "").strip() or DEFAULT_HOST
 
     logging.basicConfig(
         level=logging.INFO,
@@ -419,7 +459,7 @@ def main() -> None:
     )
     logger.info("Starting Active Inference Institute interface on %s:%d", host, port)
 
-    app = create_app()
+    app = create_app(host=host, port=port)
     uvicorn.run(app, host=host, port=port)
 
 

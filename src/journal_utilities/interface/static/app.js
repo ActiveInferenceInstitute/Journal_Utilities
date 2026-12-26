@@ -19,7 +19,7 @@ const state = {
     categories: {},
     stats: {},
     currentVideoId: null,
-    chatSessionId: 'session_' + Date.now(),
+    chatSessionId: '',
     chatAvailable: false,
     chatStreaming: false,
 };
@@ -81,16 +81,26 @@ function formatBytes(bytes) {
     return (bytes / 1073741824).toFixed(2) + ' GB';
 }
 
+/** Attribute-safe HTML escaping: textContent/innerHTML does not escape quotes. */
 function escapeHtml(str) {
-    const div = document.createElement('div');
-    div.textContent = str;
-    return div.innerHTML;
+    return String(str == null ? '' : str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
 }
 
 /** Video IDs are interpolated into inline JS/href/attribute contexts; only
  *  canonical YouTube ids ([A-Za-z0-9_-]{11}) are safe to accept there. */
 function safeVideoId(id) {
     return /^[A-Za-z0-9_-]{11}$/.test(String(id || '')) ? String(id) : '';
+}
+
+/** Only http(s) URLs may enter an href; callers still escape for attributes. */
+function safeUrl(url) {
+    const raw = String(url == null ? '' : url).trim();
+    return /^https?:\/\//i.test(raw) ? raw : '';
 }
 
 /** Shorten hierarchical category names for display. */
@@ -178,27 +188,27 @@ async function loadStats() {
         const bar = document.getElementById('statsBar');
         bar.innerHTML = `
             <div class="stat-card">
-                <div class="stat-card__value">${stats.total_videos}</div>
+                <div class="stat-card__value">${escapeHtml(stats.total_videos)}</div>
                 <div class="stat-card__label">Total Videos</div>
             </div>
             <div class="stat-card">
-                <div class="stat-card__value">${stats.with_transcripts}</div>
+                <div class="stat-card__value">${escapeHtml(stats.with_transcripts)}</div>
                 <div class="stat-card__label">Transcripts</div>
             </div>
             <div class="stat-card">
-                <div class="stat-card__value">${stats.with_audio}</div>
+                <div class="stat-card__value">${escapeHtml(stats.with_audio)}</div>
                 <div class="stat-card__label">Audio Files</div>
             </div>
             <div class="stat-card">
-                <div class="stat-card__value">${stats.total_transcript_mb} MB</div>
+                <div class="stat-card__value">${escapeHtml(stats.total_transcript_mb)} MB</div>
                 <div class="stat-card__label">Transcript Data</div>
             </div>
             <div class="stat-card">
-                <div class="stat-card__value">${stats.total_audio_gb} GB</div>
+                <div class="stat-card__value">${escapeHtml(stats.total_audio_gb)} GB</div>
                 <div class="stat-card__label">Audio Data</div>
             </div>
             <div class="stat-card">
-                <div class="stat-card__value">${stats.category_count}</div>
+                <div class="stat-card__value">${escapeHtml(stats.category_count)}</div>
                 <div class="stat-card__label">Categories</div>
             </div>
         `;
@@ -228,7 +238,7 @@ async function loadCategories() {
             btn.className = 'filter-chip';
             btn.dataset.category = cat;
             btn.title = cat;  // Full name on hover
-            btn.innerHTML = `${escapeHtml(shortCategoryName(cat))}<span class="filter-chip__count">${count}</span>`;
+            btn.innerHTML = `${escapeHtml(shortCategoryName(cat))}<span class="filter-chip__count">${escapeHtml(count)}</span>`;
             btn.onclick = () => filterByCategory(cat);
             bar.appendChild(btn);
         }
@@ -307,7 +317,7 @@ function renderVideoGrid(videos, isSearch) {
                  role="button" aria-label="View ${escapeHtml(v.title || v.id)}"
                  data-video-id="${safeVideoId(v.id)}">
             <div class="video-card__thumb">
-                <img src="${v.thumbnail_url}" alt="" loading="lazy"
+                <img src="${escapeHtml(v.thumbnail_url)}" alt="" loading="lazy"
                      onerror="this.style.display='none'">
                 ${v.duration ? `<span class="video-card__duration">${formatDuration(v.duration)}</span>` : ''}
                 <div class="video-card__badges">
@@ -318,7 +328,7 @@ function renderVideoGrid(videos, isSearch) {
             <div class="video-card__body">
                 <div class="video-card__title">${escapeHtml(v.title || v.id)}</div>
                 <div class="video-card__meta">
-                    ${v.upload_date ? `<span>${formatDate(v.upload_date)}</span>` : ''}
+                    ${v.upload_date ? `<span>${escapeHtml(formatDate(v.upload_date))}</span>` : ''}
                     ${v.category ? `<span class="video-card__category">${escapeHtml(v.category)}</span>` : ''}
                 </div>
                 ${v.search_snippet ? `<div class="video-card__snippet">${escapeHtml(v.search_snippet)}</div>` : ''}
@@ -381,12 +391,19 @@ const doSearch = debounce(() => {
 
 async function loadVideoDetail(videoId) {
     const container = document.getElementById('videoDetailContent');
+    const validVideoId = safeVideoId(videoId);
+    if (!validVideoId) {
+        container.innerHTML = '<p class="text-muted">Video unavailable.</p>';
+        return;
+    }
+    videoId = validVideoId;
     container.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
 
     try {
         const video = await api(`/videos/${videoId}`);
         let transcriptHtml = '';
         let audioHtml = '';
+        const youtubeUrl = safeUrl(video.youtube_url) || `https://www.youtube.com/watch?v=${videoId}`;
 
         // Load transcript
         if (video.has_transcript) {
@@ -434,7 +451,7 @@ async function loadVideoDetail(videoId) {
                     <!-- Title & meta -->
                     <h1 class="video-detail__title">${escapeHtml(video.title || videoId)}</h1>
                     <div class="video-detail__meta-row">
-                        ${video.upload_date ? `<span class="video-detail__meta-item">📅 ${formatDate(video.upload_date)}</span>` : ''}
+                        ${video.upload_date ? `<span class="video-detail__meta-item">📅 ${escapeHtml(formatDate(video.upload_date))}</span>` : ''}
                         ${video.duration ? `<span class="video-detail__meta-item">⏱ ${formatDuration(video.duration)}</span>` : ''}
                         ${video.category ? `<span class="video-detail__meta-item video-card__category">${escapeHtml(video.category)}</span>` : ''}
                         ${video.series ? `<span class="video-detail__meta-item">📺 ${escapeHtml(video.series)}</span>` : ''}
@@ -474,7 +491,7 @@ async function loadVideoDetail(videoId) {
                     <div class="meta-card">
                         <div class="meta-card__title">Links</div>
                         <div class="meta-card__row">
-                            <a href="${video.youtube_url}" target="_blank" rel="noopener"
+                            <a href="${escapeHtml(youtubeUrl)}" target="_blank" rel="noopener"
                                style="color:var(--accent-primary);">
                                 ▶ Watch on YouTube
                             </a>
@@ -522,19 +539,19 @@ async function loadKnowledge() {
         const knowledgeStats = document.getElementById('knowledgeStats');
         knowledgeStats.innerHTML = `
             <div class="stat-card">
-                <div class="stat-card__value">${stats.total_videos}</div>
+                <div class="stat-card__value">${escapeHtml(stats.total_videos)}</div>
                 <div class="stat-card__label">Videos Indexed</div>
             </div>
             <div class="stat-card">
-                <div class="stat-card__value">${stats.with_transcripts}</div>
+                <div class="stat-card__value">${escapeHtml(stats.with_transcripts)}</div>
                 <div class="stat-card__label">Searchable Transcripts</div>
             </div>
             <div class="stat-card">
-                <div class="stat-card__value">${stats.total_transcript_mb} MB</div>
+                <div class="stat-card__value">${escapeHtml(stats.total_transcript_mb)} MB</div>
                 <div class="stat-card__label">Research Text</div>
             </div>
             <div class="stat-card">
-                <div class="stat-card__value">${stats.category_count}</div>
+                <div class="stat-card__value">${escapeHtml(stats.category_count)}</div>
                 <div class="stat-card__label">Content Series</div>
             </div>
         `;
@@ -546,9 +563,9 @@ async function loadKnowledge() {
         const sorted = Object.entries(cats).sort((a, b) => b[1] - a[1]);
 
         catGrid.innerHTML = sorted.map(([cat, count]) => `
-            <div class="category-card" onclick="filterByCategory('${escapeHtml(cat)}'); switchTab('library');" title="${escapeHtml(cat)}">
+            <div class="category-card" onclick="filterByCategory(this.dataset.category); switchTab('library');" data-category="${escapeHtml(cat)}" title="${escapeHtml(cat)}">
                 <div class="category-card__name">${escapeHtml(shortCategoryName(cat))}</div>
-                <div class="category-card__count">${count}</div>
+                <div class="category-card__count">${escapeHtml(count)}</div>
                 <div class="category-card__bar">
                     <div class="category-card__fill" style="width: ${(count / maxCount * 100).toFixed(1)}%"></div>
                 </div>
@@ -628,6 +645,8 @@ async function sendChatMessage() {
         typingEl.remove();
 
         if (!resp.ok) throw new Error(`Chat error: ${resp.status}`);
+        const issuedSessionId = resp.headers.get('X-Chat-Session-Id');
+        if (issuedSessionId) state.chatSessionId = issuedSessionId;
 
         // Create assistant message element
         const msgEl = document.createElement('div');
@@ -707,7 +726,7 @@ async function clearChat() {
         });
     } catch (e) { /* ignore */ }
 
-    state.chatSessionId = 'session_' + Date.now();
+    state.chatSessionId = '';
     const messagesEl = document.getElementById('chatMessages');
     messagesEl.innerHTML = `
         <div class="chat-welcome" id="chatWelcome">

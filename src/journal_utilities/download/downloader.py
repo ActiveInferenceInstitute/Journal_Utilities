@@ -59,6 +59,31 @@ def _get_file_size(path: Path) -> int:
         return 0
 
 
+def _valid_video_id(video_id: str) -> bool:
+    """Reject non-canonical IDs before they reach a URL or filesystem path."""
+    from journal_utilities.youtube.youtube import is_valid_video_id
+
+    return is_valid_video_id(video_id)
+
+
+def _invalid_id_result(video_id: str, asset_type: str) -> DownloadResult:
+    return DownloadResult(
+        video_id=video_id,
+        asset_type=asset_type,
+        status=DownloadStatus.FAILED,
+        error="Invalid YouTube video ID",
+    )
+
+
+def _safe_output_path(directory: Path, filename: str) -> Path:
+    """Resolve *filename* inside *directory*, refusing traversal."""
+    root = directory.resolve()
+    candidate = (root / filename).resolve()
+    if root != candidate and root not in candidate.parents:
+        raise ValueError(f"Refusing path outside output directory: {filename!r}")
+    return candidate
+
+
 @dataclass
 class VideoDownloadSummary:
     """Summary of all downloads for a single video."""
@@ -134,6 +159,9 @@ def download_transcript(
     Returns:
         A :class:`DownloadResult` with status and file path.
     """
+    if not _valid_video_id(video_id):
+        return _invalid_id_result(video_id, "transcript")
+
     output_dir = Path(output_dir)
     transcript_dir = output_dir / "transcripts"
     transcript_dir.mkdir(parents=True, exist_ok=True)
@@ -150,7 +178,7 @@ def download_transcript(
 
     # Check existing (simple check for .txt or .json)
     # The clean text function saves as .txt
-    txt_path = transcript_dir / f"{video_id}.txt"
+    txt_path = _safe_output_path(transcript_dir, f"{video_id}.txt")
     if skip_existing and txt_path.exists():
         size = _get_file_size(txt_path)
         res = DownloadResult(
@@ -193,6 +221,9 @@ def _download_transcript_ytdlp(
     cookies_file: Path | None = None,
 ) -> DownloadResult:
     """Download transcript via yt-dlp."""
+    if not _valid_video_id(video_id):
+        return _invalid_id_result(video_id, "transcript")
+
     url = f"https://www.youtube.com/watch?v={video_id}"
 
     # yt-dlp's --sub-lang expects comma-separated
@@ -231,7 +262,7 @@ def _download_transcript_ytdlp(
 
     # yt-dlp doesn't exit with error if no subs found, so we check for file
     # Pattern: video_id.lang.vtt
-    found = list(transcript_dir.glob(f"{video_id}.*.vtt"))
+    found = sorted(transcript_dir.glob(f"{video_id}.*.vtt"))
     if not found:
         return DownloadResult(
             video_id=video_id,
@@ -246,7 +277,7 @@ def _download_transcript_ytdlp(
     best_file = _pick_transcript_vtt(found)
 
     try:
-        final_path = transcript_dir / f"{video_id}.txt"
+        final_path = _safe_output_path(transcript_dir, f"{video_id}.txt")
         # _convert_vtt_to_text writes the converted text to final_path itself.
         _convert_vtt_to_text(best_file, final_path)
         return DownloadResult(
@@ -274,6 +305,9 @@ def _download_transcript_api(
     Uses the v1.x API: ``YouTubeTranscriptApi()`` instance with
     ``.fetch()`` and ``.list()`` methods.
     """
+    if not _valid_video_id(video_id):
+        return _invalid_id_result(video_id, "transcript")
+
     try:
         import http.cookiejar
 
@@ -325,14 +359,16 @@ def _download_transcript_api(
 
         text = "\n".join(lines)
 
-        txt_path = transcript_dir / f"{video_id}.txt"
-        txt_path.write_text(text, encoding="utf-8")
+        from journal_utilities.utils.atomic import atomic_write_text
+
+        txt_path = _safe_output_path(transcript_dir, f"{video_id}.txt")
+        atomic_write_text(txt_path, text)
 
         # Also save structured JSON
-        json_path = transcript_dir / f"{video_id}.json"
-        json_path.write_text(
+        json_path = _safe_output_path(transcript_dir, f"{video_id}.json")
+        atomic_write_text(
+            json_path,
             json.dumps(structured, indent=2, ensure_ascii=False),
-            encoding="utf-8",
         )
 
         size = _get_file_size(txt_path)
@@ -369,33 +405,43 @@ def _pick_transcript_vtt(files: list[Path]) -> Path:
 
 
 def _convert_vtt_to_text(vtt_path: Path, txt_path: Path) -> None:
-    """Convert a VTT subtitle file to plain text, stripping timestamps and formatting."""
-    lines: list[str] = []
-    seen: set[str] = set()
+    """Convert a VTT subtitle file to plain text, preserving cue text.
 
-    for raw_line in vtt_path.read_text(encoding="utf-8").splitlines():
-        line = raw_line.strip()
-        # Skip VTT headers, timestamps, and empty lines
-        if (
-            not line
-            or line.startswith("WEBVTT")
-            or line.startswith("Kind:")
-            or line.startswith("Language:")
-            or line.startswith("NOTE")
-            or "-->" in line
-            or line.isdigit()
+    Rolling YouTube captions repeat the previous cue's final line in the next
+    cue. Only *adjacent* duplicates are collapsed; legitimate repeated speech
+    later in the file (including numeric-only dialogue) is preserved.
+    """
+    normalized = vtt_path.read_text(encoding="utf-8").replace("\r\n", "\n").replace("\r", "\n")
+    lines: list[str] = []
+
+    for block in re.split(r"\n\s*\n", normalized.strip()):
+        block_lines = block.split("\n")
+        if not block_lines:
+            continue
+        if any(
+            line.strip().startswith(("WEBVTT", "Kind:", "Language:", "NOTE"))
+            for line in block_lines[:1]
         ):
             continue
 
-        # Remove HTML-like tags (e.g. <c>, </c>, <00:00:01.234>)
-        clean = re.sub(r"<[^>]+>", "", line)
-        clean = clean.strip()
+        timing_index = next((i for i, ln in enumerate(block_lines) if "-->" in ln), None)
+        if timing_index is None:
+            body = block_lines
+        else:
+            body = block_lines[timing_index + 1 :]
 
-        if clean and clean not in seen:
-            seen.add(clean)
-            lines.append(clean)
+        for raw_line in body:
+            line = raw_line.strip()
+            if not line or line.startswith(("WEBVTT", "Kind:", "Language:", "NOTE")):
+                continue
+            # Remove HTML-like tags (e.g. <c>, </c>, <00:00:01.234>)
+            clean = re.sub(r"<[^>]+>", "", line).strip()
+            if clean and (not lines or lines[-1] != clean):
+                lines.append(clean)
 
-    txt_path.write_text("\n".join(lines), encoding="utf-8")
+    from journal_utilities.utils.atomic import atomic_write_text
+
+    atomic_write_text(txt_path, "\n".join(lines))
 
 
 # ---------------------------------------------------------------------------
@@ -425,6 +471,9 @@ def download_audio(
     Returns:
         A :class:`DownloadResult` with status and file path.
     """
+    if not _valid_video_id(video_id):
+        return _invalid_id_result(video_id, "audio")
+
     output_dir = Path(output_dir)
     audio_dir = output_dir / "audio"
     audio_dir.mkdir(parents=True, exist_ok=True)
@@ -439,7 +488,7 @@ def download_audio(
             if potential_cookies_file.exists():
                 cookies_file = potential_cookies_file
 
-    audio_path = audio_dir / f"{video_id}.{audio_format}"
+    audio_path = _safe_output_path(audio_dir, f"{video_id}.{audio_format}")
 
     if skip_existing and audio_path.exists():
         size = _get_file_size(audio_path)
@@ -527,9 +576,9 @@ def download_audio(
             duration_seconds=elapsed,
         )
 
-    # yt-dlp may write with different extension before conversion
-    found = list(audio_dir.glob(f"{video_id}.*"))
-    actual_path = str(audio_path) if audio_path.exists() else (str(found[0]) if found else None)
+    # Require the expected final media path: a .part/.ytdl sidecar or a
+    # leftover pre-conversion extension is not a completed download.
+    actual_path = str(audio_path) if audio_path.is_file() else None
 
     # A non-zero exit is caught above, but yt-dlp can also exit 0 without
     # producing a file (e.g. output elsewhere, .part only). Never report
@@ -592,6 +641,9 @@ def download_video(
     Returns:
         A :class:`DownloadResult` with status and file path.
     """
+    if not _valid_video_id(video_id):
+        return _invalid_id_result(video_id, "video")
+
     output_dir = Path(output_dir)
     video_dir = output_dir / "video"
     video_dir.mkdir(parents=True, exist_ok=True)
@@ -606,7 +658,7 @@ def download_video(
             if potential_cookies_file.exists():
                 cookies_file = potential_cookies_file
 
-    video_path = video_dir / f"{video_id}.mp4"
+    video_path = _safe_output_path(video_dir, f"{video_id}.mp4")
 
     if skip_existing and video_path.exists():
         size = _get_file_size(video_path)
@@ -663,8 +715,7 @@ def download_video(
             duration_seconds=elapsed,
         )
 
-    found = list(video_dir.glob(f"{video_id}.*"))
-    actual_path = str(video_path) if video_path.exists() else (str(found[0]) if found else None)
+    actual_path = str(video_path) if video_path.is_file() else None
 
     size = _get_file_size(Path(actual_path)) if actual_path else 0
     if not actual_path or size <= 0:
@@ -785,26 +836,55 @@ def download_all(
 def save_download_manifest(
     summaries: list[VideoDownloadSummary],
     path: Path,
+    *,
+    merge: bool = True,
 ) -> None:
-    """Save download summaries to a JSON manifest file."""
+    """Save download summaries atomically, merging prior asset records.
+
+    Incremental runs (for example audio-only) must not erase the recorded
+    transcript/video state from an earlier run, so existing entries are merged
+    by ``video_id`` and ``asset_type`` unless ``merge=False``.
+    """
+    from journal_utilities.utils.atomic import atomic_write_text
+
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
 
+    merged: dict[str, VideoDownloadSummary] = {}
+    if merge and path.exists():
+        try:
+            for prior in load_download_manifest(path):
+                merged[prior.video_id] = prior
+        except (OSError, json.JSONDecodeError, KeyError, ValueError) as exc:
+            logger.warning("Existing download manifest unreadable; replacing: %s", exc)
+
+    for summary in summaries:
+        existing = merged.get(summary.video_id)
+        if existing is None:
+            merged[summary.video_id] = summary
+            continue
+        by_asset: dict[str, DownloadResult] = {r.asset_type: r for r in existing.results}
+        for result in summary.results:
+            by_asset[result.asset_type] = result
+        existing.results = sorted(by_asset.values(), key=lambda r: r.asset_type)
+        existing.timestamp = summary.timestamp
+
+    ordered = sorted(merged.values(), key=lambda s: s.video_id)
     data = {
         "generated_at": datetime.now(UTC).isoformat(),
-        "total_videos": len(summaries),
+        "total_videos": len(ordered),
         "downloads": [
             {
                 "video_id": s.video_id,
                 "timestamp": s.timestamp,
                 "results": [asdict(r) for r in s.results],
             }
-            for s in summaries
+            for s in ordered
         ],
     }
 
-    path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
-    logger.info("Saved download manifest to %s (%d videos)", path, len(summaries))
+    atomic_write_text(path, json.dumps(data, indent=2, ensure_ascii=False))
+    logger.info("Saved download manifest to %s (%d videos)", path, len(ordered))
 
 
 def load_download_manifest(path: Path) -> list[VideoDownloadSummary]:
@@ -822,6 +902,7 @@ def load_download_manifest(path: Path) -> list[VideoDownloadSummary]:
                 path=r.get("path"),
                 error=r.get("error"),
                 duration_seconds=r.get("duration_seconds", 0.0),
+                file_size_bytes=r.get("file_size_bytes"),
             )
             for r in entry.get("results", [])
         ]

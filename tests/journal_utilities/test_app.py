@@ -519,7 +519,45 @@ def test_field_limit_plus_one_never_reaches_transport(
 def test_exact_body_limit(test_client, extra, status):
     message = b'{"message":"hello","use_rag":false}'
     body = message + b" " * (MAX_CHAT_BODY_BYTES + extra - len(message))
-    assert test_client.post("/api/chat", content=body).status_code == status
+    assert (
+        test_client.post(
+            "/api/chat", content=body, headers={"content-type": "application/json"}
+        ).status_code
+        == status
+    )
+
+
+@pytest.mark.parametrize("route", CHAT_ROUTES)
+def test_chat_requires_json_content_type(test_client, ollama_transport, route):
+    response = test_client.post(
+        route, content=b'{"message":"hello"}', headers={"content-type": "text/plain"}
+    )
+    assert response.status_code == 415
+    assert ollama_transport["requests"] == []
+
+
+def test_cors_never_trusts_request_host_or_wildcard(sample_data_dir, monkeypatch):
+    monkeypatch.delenv("JOURNAL_UI_ALLOWED_ORIGINS", raising=False)
+    monkeypatch.delenv("CORS_ALLOW_ORIGINS", raising=False)
+    monkeypatch.setenv("PORT", " 8081 ")
+    app = create_app(data_dir=sample_data_dir)
+    with TestClient(app) as client:
+        response = client.options(
+            "/api/chat",
+            headers={
+                "Origin": "https://attacker.example",
+                "Access-Control-Request-Method": "POST",
+                "Host": "attacker.example",
+            },
+        )
+        assert "access-control-allow-origin" not in response.headers
+
+        for origin in ("http://localhost:8081", "http://127.0.0.1:8081"):
+            allowed = client.options(
+                "/api/chat",
+                headers={"Origin": origin, "Access-Control-Request-Method": "POST"},
+            )
+            assert allowed.headers.get("access-control-allow-origin") == origin
 
 
 @pytest.mark.parametrize("route", CHAT_ROUTES)
@@ -603,20 +641,22 @@ def test_pagination_upper_bounds_remain_valid(test_client):
 
 
 def test_clear_removes_history_without_provider_call(test_client, ollama_transport):
-    assert (
-        test_client.post(
-            "/api/chat", json={"session_id": "s", "message": "first", "use_rag": False}
-        ).status_code
-        == 200
+    first = test_client.post(
+        "/api/chat", json={"session_id": "s", "message": "first", "use_rag": False}
     )
+    assert first.status_code == 200
+    session_id = first.json()["session_id"]
+    assert session_id.startswith("chat_")
+    assert session_id != "s"
     before = len(ollama_transport["requests"])
-    assert test_client.post("/api/chat/clear", json={"session_id": "s"}).json() == {
+    assert test_client.post("/api/chat/clear", json={"session_id": session_id}).json() == {
         "status": "cleared"
     }
     assert len(ollama_transport["requests"]) == before
     assert (
         test_client.post(
-            "/api/chat", json={"session_id": "s", "message": "second", "use_rag": False}
+            "/api/chat",
+            json={"session_id": session_id, "message": "second", "use_rag": False},
         ).status_code
         == 200
     )
@@ -669,38 +709,97 @@ class TestInterfaceSecurity:
         with TestClient(app, headers={"X-Chat-Token": "pinned-token"}) as client:
             assert client.post("/api/chat/clear", json={"session_id": "s"}).status_code == 200
 
-    def test_cors_origins_are_explicit_and_never_wildcard(self):
-        from journal_utilities.interface.app import configured_allowed_origins
+    @pytest.mark.parametrize("primary", [None, "", "https://primary.example/"])
+    def test_cors_honors_explicit_allowlist(self, sample_data_dir, monkeypatch, primary):
+        monkeypatch.setenv("CORS_ALLOW_ORIGINS", " https://alternate.example/ ")
+        if primary is None:
+            monkeypatch.delenv("JOURNAL_UI_ALLOWED_ORIGINS", raising=False)
+            expected = "https://alternate.example"
+        else:
+            monkeypatch.setenv("JOURNAL_UI_ALLOWED_ORIGINS", primary)
+            expected = "https://primary.example" if primary else None
 
-        origins = configured_allowed_origins()
-        assert origins
-        assert "*" not in origins
-
-    def test_cors_rejects_wildcard_env(self, monkeypatch):
-        from journal_utilities.interface.app import configured_allowed_origins
-
-        monkeypatch.setenv("JOURNAL_UI_ALLOWED_ORIGINS", "*")
-        with pytest.raises(ValueError):
-            configured_allowed_origins()
-
-    def test_cors_preflight_rejects_untrusted_origin(self, sample_data_dir):
         app = create_app(data_dir=sample_data_dir)
         with TestClient(app) as client:
-            resp = client.options(
-                "/api/chat",
-                headers={
-                    "Origin": "https://evil.example",
-                    "Access-Control-Request-Method": "POST",
-                    "Access-Control-Request-Headers": "content-type",
-                },
-            )
-            assert resp.headers.get("access-control-allow-origin") != "*"
-            assert "access-control-allow-origin" not in resp.headers
+            for origin in (
+                "http://localhost:8000",
+                "https://alternate.example",
+                "https://primary.example",
+            ):
+                response = client.options(
+                    "/api/chat/stream",
+                    headers={
+                        "Origin": origin,
+                        "Access-Control-Request-Method": "POST",
+                        "Access-Control-Request-Headers": "content-type,x-chat-token",
+                    },
+                )
+                assert response.headers.get("access-control-allow-origin") == (
+                    origin if origin == expected else None
+                )
 
-    def test_default_host_is_loopback(self, monkeypatch):
-        import inspect
+    @pytest.mark.parametrize("setting", ["JOURNAL_UI_ALLOWED_ORIGINS", "CORS_ALLOW_ORIGINS"])
+    def test_cors_rejects_wildcard_env(self, sample_data_dir, monkeypatch, setting):
+        monkeypatch.delenv("JOURNAL_UI_ALLOWED_ORIGINS", raising=False)
+        monkeypatch.setenv(setting, "https://trusted.example, */")
+        with pytest.raises(ValueError, match=setting):
+            create_app(data_dir=sample_data_dir)
 
+    @pytest.mark.parametrize(
+        "host,port,expected,origin",
+        [
+            (None, None, ("127.0.0.1", 8000), "http://localhost:8000"),
+            ("  ", "", ("127.0.0.1", 8000), "http://127.0.0.1:8000"),
+            (" 127.0.0.2 ", " 8081 ", ("127.0.0.2", 8081), "http://127.0.0.2:8081"),
+            ("::1", "80", ("::1", 80), "http://[::1]"),
+        ],
+    )
+    def test_direct_launch_bind(self, monkeypatch, host, port, expected, origin):
+        uvicorn = pytest.importorskip("uvicorn")
         from journal_utilities.interface import app as app_module
 
-        source = inspect.getsource(app_module.main)
-        assert 'os.getenv("HOST", "127.0.0.1")' in source
+        for name, value in (("HOST", host), ("PORT", port)):
+            if value is None:
+                monkeypatch.delenv(name, raising=False)
+            else:
+                monkeypatch.setenv(name, value)
+        monkeypatch.delenv("JOURNAL_UI_ALLOWED_ORIGINS", raising=False)
+        monkeypatch.delenv("CORS_ALLOW_ORIGINS", raising=False)
+        observed = []
+
+        def serve_boundary(app, *, host, port):
+            response = TestClient(app).options(
+                "/api/stats",
+                headers={"Origin": origin, "Access-Control-Request-Method": "GET"},
+            )
+            allowed_origin = response.headers.get("access-control-allow-origin")
+            observed.append(((host, port), response.status_code, allowed_origin))
+
+        monkeypatch.setattr(uvicorn, "run", serve_boundary)
+        app_module.main()
+        assert observed == [(expected, 200, origin)]
+
+
+def test_failed_chat_does_not_record_user_turn(test_client, ollama_transport):
+    first = test_client.post(
+        "/api/chat", json={"session_id": "", "message": "ok", "use_rag": False}
+    )
+    session_id = first.json()["session_id"]
+    ollama_transport["fail"] = True
+    failed = test_client.post(
+        "/api/chat",
+        json={"session_id": session_id, "message": "failed turn", "use_rag": False},
+    )
+    assert failed.json()["error"] is True
+    ollama_transport["fail"] = False
+    assert (
+        test_client.post(
+            "/api/chat",
+            json={"session_id": session_id, "message": "retry", "use_rag": False},
+        ).status_code
+        == 200
+    )
+    payload = json.loads(ollama_transport["requests"][-1].content)
+    user_turns = [m["content"] for m in payload["messages"] if m["role"] == "user"]
+    assert "failed turn" not in user_turns
+    assert user_turns == ["ok", "retry"]

@@ -23,6 +23,10 @@ from journal_utilities.rag.main import JournalRAGPipeline
 from journal_utilities.rag.models import Transcript
 from journal_utilities.rag.settings import settings
 
+# Live Cohere calls are never part of the default/gate test selection; run
+# them explicitly with `-m live` (and a real key).
+pytestmark = pytest.mark.live
+
 
 @pytest.fixture
 def sample_transcript_file() -> Path:

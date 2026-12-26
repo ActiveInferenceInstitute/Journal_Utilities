@@ -38,9 +38,14 @@ from journal_utilities.data.enrichment import (  # noqa: E402
     parse_split_file,
     prefer_url,
 )
+from journal_utilities.utils.atomic import atomic_write_text  # noqa: E402
 from journal_utilities.youtube.categorizer import categorize_name  # noqa: E402
 from journal_utilities.youtube.chapter_generator import validate_chapters  # noqa: E402
-from journal_utilities.youtube.youtube import extract_youtube_id  # noqa: E402
+from journal_utilities.youtube.youtube import (  # noqa: E402
+    extract_youtube_id,
+    load_private_video_ids,
+    private_videos_path,
+)
 
 logger = logging.getLogger("enrich_metadata")
 
@@ -380,7 +385,12 @@ def _collect_name_diffs(rec: dict, enrichment: dict, rel: str, report: dict) -> 
 def write_private_registry(
     journal: Path, db_records: dict, vid_index: dict, apply: bool, report: dict
 ) -> None:
-    """Document private/unlisted channel videos absent from the journal."""
+    """Document private/unlisted channel videos in the ignored runtime registry.
+
+    The public journal tree is never written: the registry lives at
+    ``private_videos_path()`` (``data/private_videos.json`` or
+    ``PRIVATE_VIDEOS_PATH``). Existing runtime ids/records are preserved.
+    """
     private = [
         {"video_id": vid, "title": rec.get("title", "")}
         for vid, rec in sorted(db_records.items())
@@ -388,13 +398,39 @@ def write_private_registry(
     ]
     if not private:
         return
-    path = journal / SRC_PREFIX / "private_videos.json"
+    path = private_videos_path()
+    private_ids = sorted({entry["video_id"] for entry in private if entry.get("video_id")})
+    existing: dict = {}
+    if path.exists():
+        try:
+            loaded = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                existing = loaded
+        except (OSError, json.JSONDecodeError, TypeError):
+            existing = {}
+    existing_videos = existing.get("videos")
+    videos_by_id: dict[str, dict] = {}
+    if isinstance(existing_videos, list):
+        for entry in existing_videos:
+            if (
+                isinstance(entry, dict)
+                and isinstance(entry.get("video_id"), str)
+                and entry["video_id"]
+            ):
+                videos_by_id[entry["video_id"]] = entry
+    for entry in private:
+        vid = entry.get("video_id")
+        if isinstance(vid, str) and vid:
+            videos_by_id[vid] = entry
+    merged_ids = sorted(set(private_ids) | load_private_video_ids(path))
     payload = (
         json.dumps(
             {
+                **existing,
                 "description": "Private/unlisted videos known to the Institute but absent from "
                 "this public corpus (from the legacy session database).",
-                "videos": private,
+                "private_video_ids": merged_ids,
+                "videos": [videos_by_id[vid] for vid in sorted(videos_by_id)],
             },
             indent=2,
             ensure_ascii=False,
@@ -403,7 +439,7 @@ def write_private_registry(
     )
     changed = not path.exists() or path.read_text(encoding="utf-8") != payload
     if changed and apply:
-        path.write_text(payload, encoding="utf-8")
+        atomic_write_text(path, payload)
     report["private_registry"] = {"videos": len(private), "written": changed and apply}
 
 
@@ -618,8 +654,9 @@ def main() -> int:
             report["items_enriched"] += 1
             report["per_series"][series]["enriched"] += 1
             if args.apply:
-                entry["path"].write_text(
-                    json.dumps(new_meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+                atomic_write_text(
+                    entry["path"],
+                    json.dumps(new_meta, indent=2, ensure_ascii=False) + "\n",
                 )
         else:
             report["items_unchanged"] += 1
@@ -629,8 +666,9 @@ def main() -> int:
     report["per_series"] = dict(sorted(report["per_series"].items()))
     _print_summary(report, dry_run=not args.apply)
     if args.report:
-        args.report.write_text(
-            json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        atomic_write_text(
+            args.report,
+            json.dumps(report, indent=2, ensure_ascii=False) + "\n",
         )
         logger.info("full report -> %s", args.report)
     return 0 if not report["errors"] else 1

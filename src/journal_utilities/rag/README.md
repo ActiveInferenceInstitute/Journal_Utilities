@@ -86,7 +86,7 @@ Environment variables (`.env`):
 ```env
 COHERE_API_KEY=your_key_here
 COHERE_MODEL=command-a-03-2025
-SURREALDB_URL=ws://0.0.0.0:8080/rpc
+SURREALDB_URL=ws://127.0.0.1:8080/rpc
 ```
 
 ## Requirements

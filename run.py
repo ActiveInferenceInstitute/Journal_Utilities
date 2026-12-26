@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import configparser
+import errno
 import json
 import logging
 import os
@@ -271,6 +272,21 @@ def cmd_download(config: configparser.ConfigParser, _args: argparse.Namespace) -
     if delay != 1:
         argv.extend(["--delay", str(delay)])
 
+    audio_format = get_str(config, "download", "audio_format", "mp3").strip() or "mp3"
+    if audio_format != "mp3":
+        argv.extend(["--audio-format", audio_format])
+
+    video_quality = get_str(config, "download", "video_quality", "best").strip() or "best"
+    if video_quality != "best":
+        argv.extend(["--video-quality", video_quality])
+
+    languages = get_str(config, "download", "transcript_languages", "en").strip()
+    if languages and languages != "en":
+        langs = [lang.strip() for lang in languages.split(",") if lang.strip()]
+        if langs:
+            argv.append("--languages")
+            argv.extend(langs)
+
     # Pass the built arguments to the script's main function
     print(f"Running download_channel with args: {argv}")
     try:
@@ -282,15 +298,33 @@ def cmd_download(config: configparser.ConfigParser, _args: argparse.Namespace) -
         return 1
 
 
-def _port_in_use(port: int) -> bool:
-    """Return True when *port* is already bound on localhost."""
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.settimeout(0.5)
+def _port_in_use(host: str, port: int) -> bool:
+    """Check the selected bind addresses for an existing listener."""
+    addresses = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    for family, kind, protocol, _, address in addresses:
         try:
-            s.bind(("", port))
-            return False
-        except OSError:
-            return True
+            with socket.socket(family, kind, protocol) as probe:
+                if os.name == "posix":
+                    probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                probe.bind(address)
+        except OSError as exc:
+            if exc.errno == errno.EADDRINUSE:
+                return True
+            # Let Uvicorn handle other bind errors and unavailable addresses.
+    return False
+
+
+def _interface_bind(config: configparser.ConfigParser) -> tuple[str, int]:
+    """Resolve the bind address and port for both the listener and its displayed URL."""
+    host = os.getenv("HOST")
+    if host is None:
+        host = get_str(config, "interface", "host")
+    port = os.getenv("PORT", "").strip() or get_str(config, "interface", "port").strip()
+    return host.strip() or "127.0.0.1", int(port or "8000")
+
+
+def _interface_url(host: str, port: int) -> str:
+    return f"http://[{host}]:{port}" if ":" in host else f"http://{host}:{port}"
 
 
 def cmd_serve(config: configparser.ConfigParser, _args: argparse.Namespace) -> int:
@@ -299,23 +333,19 @@ def cmd_serve(config: configparser.ConfigParser, _args: argparse.Namespace) -> i
 
     from journal_utilities.interface.app import create_app
 
-    host = get_str(config, "interface", "host", "127.0.0.1")
-    port_str = get_str(config, "interface", "port", "8000")
-    port = int(port_str)
-
-    # An existing listener belongs to its owner; never kill or reclaim it.
-    if _port_in_use(port):
-        logger.error("Port %d is already occupied; listener left untouched", port)
-        print(f"  ✗ Port {port} is occupied. Stop its owner explicitly or choose another port.")
-        return 1
-
-    print(f"Starting web interface at http://{host}:{port}")
-
-    # Configure uvicorn logging to match ours if needed,
-    # but uvicorn has its own config. We'll let it handle itself.
     try:
+        host, port = _interface_bind(config)
+        url = _interface_url(host, port)
+
+        # An existing listener belongs to its owner; never kill or reclaim it.
+        if _port_in_use(host, port):
+            logger.error("%s is already occupied; listener left untouched", url)
+            print(f"  ✗ {url} is occupied. Stop its owner explicitly or choose another port.")
+            return 1
+
+        print(f"Starting web interface at {url}")
         data_dir = PROJECT_ROOT / get_str(config, "general", "data_dir", "data/output")
-        app = create_app(data_dir=data_dir)
+        app = create_app(data_dir=data_dir, host=host, port=port)
         # log_config=None tells uvicorn to use the existing logging configuration
         # which allows our root logger (with FileHandler) to capture the logs.
         uvicorn.run(app, host=host, port=port, log_config=None)
@@ -331,7 +361,7 @@ def cmd_test(_config: configparser.ConfigParser, _args: argparse.Namespace) -> i
     """Run the test suite."""
     print("Running tests...\n")
     # Tests still run best in a separate process to avoid pollution
-    cmd = ["uv", "run", "pytest", "tests/", "-v"]
+    cmd = ["uv", "run", "pytest", "tests/", "-v", "-m", "not live"]
     result = subprocess.run(cmd, cwd=str(PROJECT_ROOT))
     return result.returncode
 
@@ -432,8 +462,6 @@ def cmd_default(config: configparser.ConfigParser, args: argparse.Namespace) -> 
     print("╚══════════════════════════════════════════════════════════════╝\n")
 
     data_dir = get_str(config, "general", "data_dir", "data/output")
-    host = get_str(config, "interface", "host", "127.0.0.1")
-    port = get_str(config, "interface", "port", "8000")
 
     step = 0
     enabled_steps = sum([run_config, run_validate, run_export, run_tests, run_serve])
@@ -558,8 +586,9 @@ def cmd_default(config: configparser.ConfigParser, args: argparse.Namespace) -> 
         print("━" * 62)
         print(f"  Step {step}/{enabled_steps} ▸ Web Interface")
         print("━" * 62)
-        display_host = "localhost" if host in ("0.0.0.0", "") else host
-        url = f"http://{display_host}:{port}"
+        host, port = _interface_bind(config)
+        display_host = "localhost" if host in ("0.0.0.0", "::") else host
+        url = _interface_url(display_host, port)
 
         print(f"\n  Pipeline steps 1–{step - 1} completed in {elapsed:.1f}s")
         print("  Starting web interface...\n")
@@ -636,6 +665,8 @@ def gate_commands() -> dict[str, list[str]]:
             "pytest",
             "tests/",
             "-q",
+            "-m",
+            "not live",
             # Workers share one checkout; tests use tmp_path. Keep a file on
             # one worker so its live-download cases do not multiply.
             "-n",
@@ -651,6 +682,8 @@ def gate_commands() -> dict[str, list[str]]:
             "pytest",
             "tests/",
             "-q",
+            "-m",
+            "not live",
             "--cov=src",
             "--cov-report=term-missing",
             "-n",
@@ -664,6 +697,8 @@ def gate_commands() -> dict[str, list[str]]:
             "pytest",
             "tests/",
             "-q",
+            "-m",
+            "live or not live",
             "--cov=src",
             "--cov-report=term-missing",
             "-n",
