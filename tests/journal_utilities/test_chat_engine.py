@@ -68,6 +68,7 @@ async def test_chat_stream_success(mock_search_index):
             yield '{"message": {"content": " world"}, "done": true}'
 
         mock_response = AsyncMock()
+        mock_response.status_code = 200
         mock_response.aiter_lines = mock_aiter_lines
 
         mock_stream_ctx.__aenter__.return_value = mock_response
@@ -92,6 +93,57 @@ async def test_chat_stream_success(mock_search_index):
         assert " world" in chunks[2]
         # 4. Done
         assert 'type": "done"' in chunks[3]
+
+
+@pytest.mark.asyncio
+async def test_chat_stream_error_event_does_not_record_turn(mock_search_index):
+    engine = ChatEngine()
+
+    with patch("journal_utilities.interface.chat_engine.httpx.AsyncClient") as mock_client:
+        mock_stream_ctx = MagicMock()
+
+        async def mock_aiter_lines():
+            yield '{"error": "model not found"}'
+
+        mock_response = AsyncMock()
+        mock_response.status_code = 200
+        mock_response.aiter_lines = mock_aiter_lines
+
+        mock_stream_ctx.__aenter__.return_value = mock_response
+        mock_stream_ctx.__aexit__.return_value = None
+        mock_stream = MagicMock(return_value=mock_stream_ctx)
+        mock_client.return_value.__aenter__.return_value.stream = mock_stream
+
+        chunks = []
+        async for chunk in engine.chat_stream("test_session", "Hi", use_rag=False):
+            chunks.append(chunk)
+
+        assert any('type": "error"' in chunk for chunk in chunks)
+        session = engine.sessions["test_session"]
+        assert [m.role for m in session.messages] == ["system"]
+
+
+@pytest.mark.asyncio
+async def test_chat_stream_http_error_event(mock_search_index):
+    engine = ChatEngine()
+
+    with patch("journal_utilities.interface.chat_engine.httpx.AsyncClient") as mock_client:
+        mock_stream_ctx = MagicMock()
+        mock_response = AsyncMock()
+        mock_response.status_code = 500
+        mock_response.aread.return_value = b'{"error":"overloaded"}'
+        mock_stream_ctx.__aenter__.return_value = mock_response
+        mock_stream_ctx.__aexit__.return_value = None
+        mock_stream = MagicMock(return_value=mock_stream_ctx)
+        mock_client.return_value.__aenter__.return_value.stream = mock_stream
+
+        chunks = []
+        async for chunk in engine.chat_stream("test_session", "Hi", use_rag=False):
+            chunks.append(chunk)
+
+        assert any('type": "error"' in chunk for chunk in chunks)
+        assert any('type": "done"' in chunk for chunk in chunks)
+        assert [m.role for m in engine.sessions["test_session"].messages] == ["system"]
 
 
 @pytest.mark.asyncio

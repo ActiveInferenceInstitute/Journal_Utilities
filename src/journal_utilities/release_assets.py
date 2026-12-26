@@ -167,8 +167,9 @@ def write_manifest(
         if layers:
             fields.insert(0, row.layer or "")
         lines.append("\t".join(fields))
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    from journal_utilities.utils.atomic import atomic_write_text
+
+    atomic_write_text(path, "\n".join(lines) + "\n")
 
 
 def member_name(dest_root: str, path: str) -> str:

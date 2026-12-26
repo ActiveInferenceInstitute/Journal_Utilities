@@ -65,11 +65,13 @@ Both engines share the same contract:
 - **Stable filenames** — `translations/<title>.<lang>.srt` derived from the
   source caption name (drops `.en`/`.m4a` suffixes).
 - **Skip-existing** — an existing `<lang>.srt` is left untouched unless
-  `--force`, and output is written atomically per file.
+  `--force`, and output is written atomically per file (temp + fsync + replace);
+  per-file failures are reported and make the run exit non-zero.
 - **Resumable** — interrupt at any point and re-run the same command; it
   continues from where translation output was missing (optionally `--skip-to`).
-- **Preserves source shape** — index + timing + CRLF reproduced verbatim, so the
-  journal `JOURNAL_SCHEMA.md` `translations/` requirement is met.
+- **Preserves source shape** — index + timing + CRLF reproduced verbatim, all cue
+  dialogue (including numeric-only lines) retained, so the journal
+  `JOURNAL_SCHEMA.md` `translations/` requirement is met.
 
 ## Filename mapping
 

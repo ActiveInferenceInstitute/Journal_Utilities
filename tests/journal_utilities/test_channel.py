@@ -105,16 +105,21 @@ class TestParseVideoEntry:
         assert v.view_count == 500
 
     def test_minimal_entry(self):
-        v = _parse_video_entry({"id": "test123"})
+        v = _parse_video_entry({"id": "test1234567"})
         assert v is not None
-        assert v.id == "test123"
+        assert v.id == "test1234567"
         assert v.title == ""
+
+    def test_non_canonical_id_is_rejected(self):
+        assert _parse_video_entry({"id": "test123"}) is None
+        assert _parse_video_entry({"id": "../../escape"}) is None
+        assert _parse_video_entry({"url": "https://youtu.be/short"}) is None
 
     def test_url_in_url_field(self):
         """When yt-dlp uses 'url' instead of 'id'."""
-        v = _parse_video_entry({"url": "myVideoId123"})
+        v = _parse_video_entry({"url": "myVideoId12"})
         assert v is not None
-        assert v.id == "myVideoId123"
+        assert v.id == "myVideoId12"
 
     def test_url_with_query_string(self):
         """Extract ID from YouTube watch URL with query params."""
@@ -132,7 +137,7 @@ class TestParseVideoEntry:
         assert _parse_video_entry({}) is None
 
     def test_missing_optional_fields(self):
-        v = _parse_video_entry({"id": "vid1"})
+        v = _parse_video_entry({"id": "vid12345678"})
         assert v.description == ""
         assert v.view_count is None
         assert v.duration is None

@@ -30,7 +30,8 @@ SurrealDB-backed data/RAG pipelines are used.
 make db-start
 ```
 
-(starts `surreal start … rocksdb://./data/database` on `0.0.0.0:8080`).
+(starts `surreal start … rocksdb://./data/database` on `127.0.0.1:8080`; pass
+`DB_BIND=<host:port>` with a non-default `DB_PASS` to expose it deliberately).
 
 ### `input/`
 

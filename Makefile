@@ -3,6 +3,11 @@
 JOURNAL_DIR ?= ../ActiveInferenceJournal
 MANIFEST ?= data/output/channel_videos.json
 RAG_BASE_PATH ?= .
+# SurrealDB defaults to loopback only. A non-loopback bind requires an explicit
+# non-default password so the known root/root credentials can never be exposed.
+DB_BIND ?= 127.0.0.1:8080
+DB_USER ?= root
+DB_PASS ?= root
 
 # Load .env file if it exists
 ifneq (,$(wildcard .env))
@@ -74,7 +79,17 @@ format:
 	uv run ruff check --fix src/ tests/ scripts/
 
 db-start:
-	surreal start --log trace --user root --pass root --bind 0.0.0.0:8080 rocksdb://./data/database
+	@bind="$(DB_BIND)"; pass="$(DB_PASS)"; \
+	if [ "$$bind" != "127.0.0.1:8080" ] && [ "$$bind" != "localhost:8080" ]; then \
+		normalized="$$(printf '%s' "$$pass" | sed 's/^[[:space:]]*//;s/[[:space:]]*$$//' | tr '[:upper:]' '[:lower:]')"; \
+		if [ -z "$$normalized" ] || [ "$$normalized" = "root" ]; then \
+			echo "Refusing non-loopback bind $$bind with empty, whitespace-only, or default root credentials."; \
+			echo "Set DB_PASS to a strong password or use DB_BIND=127.0.0.1:8080."; \
+			exit 1; \
+		fi; \
+	fi
+	mkdir -p data/database
+	surreal start --log trace --user "$(DB_USER)" --pass "$(DB_PASS)" --bind "$(DB_BIND)" rocksdb://./data/database
 
 fetch-coda:
 	@echo "Fetching latest data from Coda API..."

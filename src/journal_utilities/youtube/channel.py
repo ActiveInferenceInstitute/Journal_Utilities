@@ -157,19 +157,25 @@ def enumerate_channel_videos(
 
 def _parse_video_entry(entry: dict) -> VideoInfo | None:
     """Parse a single yt-dlp JSON entry into a VideoInfo."""
-    video_id = entry.get("id") or entry.get("url")
-    if not video_id:
+    from journal_utilities.youtube.youtube import is_valid_video_id
+
+    raw_id = entry.get("id") or entry.get("url")
+    if not raw_id:
         return None
 
     # yt-dlp --flat-playlist sometimes gives just the ID in 'url' field
     # Strip any URL prefix to get just the ID
-    video_id = str(video_id)
+    video_id = str(raw_id)
     # Handle full YouTube URLs: extract ID from watch?v= pattern
     match = re.search(r"[?&]v=([a-zA-Z0-9_-]{11})", video_id)
     if match:
         video_id = match.group(1)
     elif "/" in video_id:
         video_id = video_id.rsplit("/", 1)[-1]
+
+    if not is_valid_video_id(video_id):
+        logger.warning("Skipping entry with non-canonical video id: %r", raw_id)
+        return None
 
     return VideoInfo(
         id=video_id,
@@ -200,7 +206,9 @@ def save_channel_manifest(manifest: ChannelManifest, path: Path) -> None:
         "videos": [asdict(v) for v in manifest.videos],
     }
 
-    path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+    from journal_utilities.utils.atomic import atomic_write_text
+
+    atomic_write_text(path, json.dumps(data, indent=2, ensure_ascii=False))
     logger.info("Saved channel manifest to %s (%d videos)", path, manifest.total_videos)
 
 

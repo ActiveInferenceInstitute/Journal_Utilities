@@ -25,9 +25,14 @@ from run import gate_commands
 FLOOR = 77.96968628833275
 
 
-def test_test_full_enforces_a_coverage_floor() -> None:
+def test_ci_arm_enforces_a_coverage_floor() -> None:
     config = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     floor = config["tool"]["coverage"]["report"]["fail_under"]
     assert isinstance(floor, (int, float))
     assert floor >= FLOOR
-    assert "--cov=src" in gate_commands()["test-full"]
+    commands = gate_commands()
+    # CI runs test-cov; test-full is not the merge gate. Both must measure the
+    # declared floor so removing coverage from the CI arm cannot pass silently.
+    assert "--cov=src" in commands["test-cov"]
+    assert "--cov=src" in commands["test-full"]
+    assert "-m" in commands["test-cov"] and "not live" in commands["test-cov"]

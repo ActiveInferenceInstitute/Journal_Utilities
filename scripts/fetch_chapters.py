@@ -20,6 +20,7 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "src"))
 MANIFEST = REPO / "data/output/channel_videos.json"
 CACHE = REPO / "data/input/video_chapters.json"
 
@@ -71,9 +72,13 @@ def main() -> int:
                 logger.warning("[%d/%d] %s failed: %s", i, len(todo), vid, exc)
                 failed += 1
             if fetched and fetched % 25 == 0:
-                CACHE.write_text(json.dumps(cache, ensure_ascii=False) + "\n", encoding="utf-8")
+                from journal_utilities.utils.atomic import atomic_write_text
 
-    CACHE.write_text(json.dumps(cache, ensure_ascii=False) + "\n", encoding="utf-8")
+                atomic_write_text(CACHE, json.dumps(cache, ensure_ascii=False) + "\n")
+
+    from journal_utilities.utils.atomic import atomic_write_text
+
+    atomic_write_text(CACHE, json.dumps(cache, ensure_ascii=False) + "\n")
     with_chapters = sum(1 for c in cache.values() if c)
     logger.info(
         "done: %d fetched, %d failed; cache %d videos (%d with chapters)",

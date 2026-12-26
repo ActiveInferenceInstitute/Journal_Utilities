@@ -39,8 +39,8 @@ def _make_journal(tmp_path: Path) -> Path:
         "paper_title": "Transcript of: First Talk",
         "parts": [
             {
-                "video_id": "vid0001",
-                "url": "https://www.youtube.com/watch?v=vid0001",
+                "video_id": "vid00000001",
+                "url": "https://www.youtube.com/watch?v=vid00000001",
                 "title": "Part one",
                 "upload_date": "20210621",
                 "duration": 300.0,
@@ -53,7 +53,7 @@ def _make_journal(tmp_path: Path) -> Path:
     }
     d1 = _make_item(journal, "Series A", "2021 Talk One", meta1)
     (d1 / "transcript.txt").write_text(
-        "## vid0001\n\nhello and welcome\n\nsecond paragraph\n", encoding="utf-8"
+        "## vid00000001\n\nhello and welcome\n\nsecond paragraph\n", encoding="utf-8"
     )
     # Both translation-dir spellings (one on-disk dir on case-insensitive
     # macOS; the builder's case-insensitive discovery covers the journal's
@@ -69,7 +69,7 @@ def _make_journal(tmp_path: Path) -> Path:
         "item": "2022 Talk Two",
         "title": "Second Talk",
         "date": "2022-03-05",
-        "parts": [{"video_id": "vid0002", "title": "Only part"}],
+        "parts": [{"video_id": "vid00000002", "title": "Only part"}],
     }
     _make_item(journal, "Series A", "2022 Talk Two", meta2)
 
@@ -78,7 +78,7 @@ def _make_journal(tmp_path: Path) -> Path:
         "series": "Series B",
         "item": "Seminar X",
         "title": "Third Talk",
-        "parts": [{"video_id": "vid0003", "title": "Solo"}],
+        "parts": [{"video_id": "vid00000003", "title": "Solo"}],
     }
     d3 = _make_item(journal, "Series B", "Seminar X", meta3)
     (d3 / "transcript.txt").write_text("just one paragraph\n", encoding="utf-8")
@@ -89,21 +89,21 @@ def _make_journal(tmp_path: Path) -> Path:
                 "path": "data/video/activeinferenceinstitute/Series A/2021 Talk One",
                 "series": "Series A",
                 "item": "2021 Talk One",
-                "parts": ["vid0001"],
+                "parts": ["vid00000001"],
                 "has_transcript": True,
             },
             {
                 "path": "data/video/activeinferenceinstitute/Series A/2022 Talk Two",
                 "series": "Series A",
                 "item": "2022 Talk Two",
-                "parts": ["vid0002"],
+                "parts": ["vid00000002"],
                 "has_transcript": False,
             },
             {
                 "path": "data/video/activeinferenceinstitute/Series B/Seminar X",
                 "series": "Series B",
                 "item": "Seminar X",
-                "parts": ["vid0003"],
+                "parts": ["vid00000003"],
                 "has_transcript": True,
             },
         ]
@@ -148,10 +148,10 @@ def test_item_page_jsonld_parses_with_video_object_and_dataset(tmp_path: Path) -
     assert ds["citation"] == "https://doi.org/10.5281/zenodo.7299755"
     assert ds["isPartOf"]["name"] == "Active Inference Journal"
     vo = by_type["VideoObject"]
-    assert vo["embedUrl"] == "https://www.youtube-nocookie.com/embed/vid0001"
+    assert vo["embedUrl"] == "https://www.youtube-nocookie.com/embed/vid00000001"
     assert vo["uploadDate"] == "2021-06-21"
-    assert vo["contentUrl"] == "https://www.youtube.com/watch?v=vid0001"
-    assert vo["thumbnailUrl"] == ["https://i.ytimg.com/vi/vid0001/hqdefault.jpg"]
+    assert vo["contentUrl"] == "https://www.youtube.com/watch?v=vid00000001"
+    assert vo["thumbnailUrl"] == ["https://i.ytimg.com/vi/vid00000001/hqdefault.jpg"]
     assert vo["transcript"] == (
         page_url("https://example.com/", "Series A/2021 Talk One") + "#transcript"
     )
@@ -159,7 +159,7 @@ def test_item_page_jsonld_parses_with_video_object_and_dataset(tmp_path: Path) -
     assert len(clips) == 2
     assert clips[0]["@type"] == "Clip"
     assert clips[0]["startOffsetTime"] == 0
-    assert clips[0]["url"] == "https://www.youtube.com/watch?v=vid0001&t=0"
+    assert clips[0]["url"] == "https://www.youtube.com/watch?v=vid00000001&t=0"
     assert clips[1]["url"].endswith("&t=120")
     assert clips[1]["endOffsetTime"] == 300  # falls back to part duration
     assert clips[0]["name"] == "Welcome"
@@ -188,10 +188,10 @@ def test_item_page_head_tags_and_transcript(tmp_path: Path) -> None:
     assert "Date: 2021-06-21" in html_doc
     assert "Transcript of: First Talk" in html_doc
     # Chapters as jump links.
-    assert 'href="https://www.youtube.com/watch?v=vid0001&amp;t=120"' in html_doc
+    assert 'href="https://www.youtube.com/watch?v=vid00000001&amp;t=120"' in html_doc
     assert ">Welcome (0:00)</a>" in html_doc and ">Introduction (2:00)</a>" in html_doc
     # YouTube-nocookie embed.
-    assert "youtube-nocookie.com/embed/vid0001" in html_doc
+    assert "youtube-nocookie.com/embed/vid00000001" in html_doc
     # Languages: union of both translation-dir spellings, chi normalized.
     assert ">es</a>" in html_doc and ">zh-Hans</a>" in html_doc
     assert "chi(translated)" not in html_doc
@@ -343,6 +343,31 @@ def test_path_keyed_pages_for_flat_name_collisions(tmp_path: Path) -> None:
     # Sitemap stays a bijection with the index paths: root + 2 distinct items.
     locs = [u.loc for u in plan_sitemap_urls(plans, base_url="https://example.com/")]
     assert len(locs) == 3 and len(set(locs)) == 3
+
+
+def test_item_page_escapes_metadata_and_rejects_noncanonical_ids(tmp_path: Path) -> None:
+    journal = tmp_path / "journal"
+    meta = {
+        "series": "Series S",
+        "item": "Talk One",
+        "title": '"><script>alert("x")</script>',
+        "parts": [
+            {"video_id": "../evil", "title": '<b>bad</b>'},
+            {"video_id": "goodvid0001", "title": 'Part "quoted"'},
+        ],
+    }
+    _make_item(journal, "Series S", "Talk One", meta)
+    path_str = "data/video/activeinferenceinstitute/Series S/Talk One"
+    plans = plan_item_pages(journal, [(path_str, meta)])
+
+    doc = plans[0].html
+    assert '<script>alert("x")</script>' not in doc
+    assert (
+        "<h1>&quot;&gt;&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;</h1>" in doc
+    )
+    assert "../evil" not in doc
+    assert 'src="https://www.youtube-nocookie.com/embed/goodvid0001"' in doc
+    assert 'title="Part &quot;quoted&quot;"' in doc
 
 
 def test_duplicate_index_path_fails_the_plan(tmp_path: Path) -> None:

@@ -27,6 +27,7 @@ from typing import Any
 from urllib.parse import quote
 
 from journal_utilities.site.sitemap import SitemapUrl
+from journal_utilities.youtube.youtube import is_valid_video_id
 
 logger = logging.getLogger(__name__)
 
@@ -314,7 +315,11 @@ def _render_item_page(
     item_date = _item_date(meta)
     abstract = _abstract(meta)
     languages = _item_languages(item_dir)
-    parts = [p for p in meta.get("parts", []) if isinstance(p, dict) and p.get("video_id")]
+    parts = [
+        p
+        for p in meta.get("parts", [])
+        if isinstance(p, dict) and is_valid_video_id(p.get("video_id"))
+    ]
     first_vid = str(parts[0]["video_id"]) if parts else ""
     spa_link = spa_url(base_url, slug)
     guests = [str(g) for g in (meta.get("guests") or [])]
@@ -326,7 +331,13 @@ def _render_item_page(
         f'<meta property="og:title" content="{html.escape(title, quote=True)}">',
         f'<meta property="og:description" content="{html.escape(abstract, quote=True)}">',
         f'<meta property="og:url" content="{html.escape(canonical, quote=True)}">',
-        f'<meta property="og:image" content="https://i.ytimg.com/vi/{first_vid}/hqdefault.jpg">',
+    ]
+    if first_vid:
+        head.append(
+            f'<meta property="og:image" '
+            f'content="https://i.ytimg.com/vi/{html.escape(first_vid, quote=True)}/hqdefault.jpg">'
+        )
+    head += [
         '<meta name="twitter:card" content="summary_large_image">',
         f'<link rel="stylesheet" href="{rel_prefix}styles.css">',
     ]
@@ -376,12 +387,14 @@ def _render_item_page(
     parts_html: list[str] = []
     for i, part in enumerate(parts, 1):
         vid = str(part["video_id"])
+        if not is_valid_video_id(vid):
+            continue
         p_title = str(part.get("title") or f"Part {i}")
         blocks = [
             f'<section class="part" id="part-{i}">',
             f"<h2>{html.escape(p_title)}</h2>",
             '<iframe src="https://www.youtube-nocookie.com/embed/'
-            f'{vid}" title="{html.escape(p_title, quote=True)}" '
+            f'{html.escape(vid, quote=True)}" title="{html.escape(p_title, quote=True)}" '
             'allowfullscreen loading="lazy"></iframe>',
         ]
         clips = _clips(part)

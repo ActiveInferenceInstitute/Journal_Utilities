@@ -23,6 +23,7 @@ import sys
 from pathlib import Path
 
 from journal_utilities.release_assets import missing_release_inputs
+from journal_utilities.utils.atomic import atomic_write_texts
 
 SRC_PREFIX = Path("data/video/activeinferenceinstitute")
 
@@ -72,8 +73,7 @@ def repair_item(item_dir: Path, utilities: Path, check: bool = False) -> bool:
         for path, expected in targets
     )
     if stale and not check:
-        for path, expected in targets:
-            path.write_text(expected, encoding="utf-8")
+        atomic_write_texts(list(targets))
         print(f"updated: {item_dir}")
     elif stale:
         print(f"stale: {item_dir}")

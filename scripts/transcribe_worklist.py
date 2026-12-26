@@ -44,20 +44,23 @@ SRC_PREFIX = "data/video/activeinferenceinstitute"
 
 
 def load_private_ids(journal: Path) -> set[str]:
-    """Video ids registered as private/unlisted — excluded from transcription."""
-    path = journal / SRC_PREFIX / "private_videos.json"
-    if not path.exists():
-        return set()
-    videos = json.loads(path.read_text(encoding="utf-8")).get("videos", [])
-    return {v["video_id"] for v in videos if v.get("video_id")}
+    """Video ids registered as private/unlisted — excluded from transcription.
+
+    Consults the shared resolver: both the canonical runtime registry
+    (``PRIVATE_VIDEOS_PATH`` / ``data/private_videos.json``) and the legacy
+    per-journal ``private_videos.json`` registries are honored.
+    """
+    from journal_utilities.youtube.youtube import load_registered_private_video_ids
+
+    return load_registered_private_video_ids(journal)
 
 
 def build_worklist(journal: Path, excluded: list = None) -> list[dict]:
     """Items lacking transcript.txt (excluding duplicates and future streams).
 
     Private/unlisted content is never transcribed: video ids registered in
-    private_videos.json are dropped, and items left with no public video are
-    appended to ``excluded``.
+    either the runtime registry or the legacy journal registry are dropped,
+    and items left with no public video are appended to ``excluded``.
     """
     from transcription_status import item_status
 

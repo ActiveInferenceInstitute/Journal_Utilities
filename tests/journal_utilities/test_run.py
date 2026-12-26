@@ -304,6 +304,8 @@ class TestDefaultPipeline:
         """Step 5/5 should print the clickable URL before serving."""
         import argparse
 
+        monkeypatch.delenv("HOST", raising=False)
+        monkeypatch.delenv("PORT", raising=False)
         args = argparse.Namespace(command=None, config=None, log_level=None)
 
         # Monkeypatch cmd_serve to avoid actually starting the server
@@ -423,6 +425,8 @@ def test_occupied_listener_survives_serve_refusal(config, monkeypatch):
     monkeypatch.setattr(
         uvicorn, "run", lambda *_args, **_kwargs: pytest.fail("occupied server started")
     )
+    monkeypatch.delenv("HOST", raising=False)
+    monkeypatch.delenv("PORT", raising=False)
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
         listener.bind(("127.0.0.1", 0))
         listener.listen(1)
@@ -458,13 +462,20 @@ def test_serve_loads_configured_corpus(config, tmp_path, monkeypatch, absolute):
     )
     monkeypatch.setattr(run, "PROJECT_ROOT", tmp_path)
     config.set("general", "data_dir", str(chosen) if absolute else "chosen")
-    config.set("interface", "port", "0")
+    for name in ("HOST", "PORT", "JOURNAL_UI_ALLOWED_ORIGINS", "CORS_ALLOW_ORIGINS"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(run, "_port_in_use", lambda _host, _port: False)
+    origin = "http://localhost:9000"
     observed = []
 
-    def serve_boundary(app, **_kwargs):
+    def serve_boundary(app, *, port, **_kwargs):
+        assert port == 9000
         with TestClient(app) as client:
-            response = client.get("/api/videos")
+            response = client.get("/api/videos", headers={"Origin": origin})
             observed.extend(video["id"] for video in response.json()["videos"])
+            assert response.headers["access-control-allow-origin"] == origin
+            old_origin = client.get("/api/videos", headers={"Origin": "http://localhost:8000"})
+            assert "access-control-allow-origin" not in old_origin.headers
 
     monkeypatch.setattr(uvicorn, "run", serve_boundary)
     assert run.cmd_serve(config, argparse.Namespace()) == 0
@@ -492,6 +503,56 @@ def test_export_writer_failure_is_nonzero(export_corpus, monkeypatch):
 # ---------------------------------------------------------------------------
 # Gate report evidence lines
 # ---------------------------------------------------------------------------
+
+
+def test_cmd_download_passes_configured_format_quality_and_languages(config, monkeypatch):
+    import argparse
+
+    import run
+
+    config.set("download", "audio_format", "wav")
+    config.set("download", "video_quality", "720p")
+    config.set("download", "transcript_languages", "en,es")
+    seen = {}
+
+    def fake_main(argv):
+        seen["argv"] = argv
+        return 0
+
+    monkeypatch.setattr("scripts.download_channel.main", fake_main)
+    assert run.cmd_download(config, argparse.Namespace()) == 0
+    argv = seen["argv"]
+    assert "--audio-format" in argv and argv[argv.index("--audio-format") + 1] == "wav"
+    assert "--video-quality" in argv and argv[argv.index("--video-quality") + 1] == "720p"
+    assert "--languages" in argv
+    langs = argv[argv.index("--languages") + 1 :]
+    assert "en" in langs and "es" in langs
+
+
+def test_serve_empty_host_defaults_to_loopback_and_honors_env(config, tmp_path, monkeypatch):
+    import argparse
+
+    import run
+
+    uvicorn = pytest.importorskip("uvicorn")
+    pytest.importorskip("fastapi")
+    monkeypatch.setattr(run, "PROJECT_ROOT", tmp_path)
+    config.set("interface", "host", "")
+    config.set("interface", "port", "0")
+    monkeypatch.delenv("HOST", raising=False)
+    monkeypatch.delenv("PORT", raising=False)
+    seen = {}
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kwargs: seen.update(kwargs))
+
+    assert run.cmd_serve(config, argparse.Namespace()) == 0
+    assert seen["host"] == "127.0.0.1"
+
+    config.set("interface", "port", "9001")
+    monkeypatch.setenv("HOST", "127.0.0.2")
+    monkeypatch.setenv("PORT", "0")
+    assert run.cmd_serve(config, argparse.Namespace()) == 0
+    assert seen["host"] == "127.0.0.2"
+    assert seen["port"] == 0
 
 
 def test_gate_report_names_the_docs_verdict_not_the_last_subcheck():

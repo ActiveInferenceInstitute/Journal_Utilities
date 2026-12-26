@@ -9,6 +9,7 @@ from journal_utilities.export.exporter import (
     ExportFormat,
     ExportResult,
     _stem_to_title,
+    _to_html,
     export_single,
     export_transcripts,
 )
@@ -191,6 +192,28 @@ class TestExportSingle:
 # ---------------------------------------------------------------------------
 # export_transcripts (batch) tests
 # ---------------------------------------------------------------------------
+
+
+def test_html_export_escapes_every_metadata_field(tmp_path):
+    dest = tmp_path / "hostile.html"
+    metadata = {
+        "title": 'T "quoted" <script>',
+        "category": "<script>alert(1)</script>",
+        "series": 'S "quoted"',
+        "episode": '1"><img src=x onerror=alert(1)>',
+        "speakers": ['A "B"', "<b>C</b>"],
+        "duration": "1:00<script>",
+        "url": "javascript:alert(1)",
+    }
+    _to_html("hello", dest, title="T", metadata=metadata)
+    content = dest.read_text(encoding="utf-8")
+    assert "<script>alert" not in content
+    assert "<img src=x" not in content
+    assert "<b>C</b>" not in content
+    assert "T &quot;quoted&quot; &lt;script&gt;" in content
+    assert "Category: &lt;script&gt;alert(1)&lt;/script&gt;" in content
+    assert "Series: S &quot;quoted&quot;" in content
+    assert "javascript:" not in content
 
 
 class TestExportTranscripts:

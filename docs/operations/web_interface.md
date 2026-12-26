@@ -5,15 +5,15 @@ The Journal Utilities **Web Interface** (`src/journal_utilities/interface/`) is 
 ## Features
 
 - **Video Library**: List all videos with thumbnails, durations, and metadata.
-- **Search**: Full-text search over video titles, descriptions, and transcripts (BM25 + TF-IDF).
-- **Video Detail**: Embedded YouTube player, transcript viewer with synchronized highlighting, and metadata panel.
+- **Search**: Token-based IDF full-text search over video titles, descriptions, and transcripts.
+- **Video Detail**: Embedded YouTube player, full transcript viewer, and metadata panel.
 - **Chat (RAG)**: Interactive Q&A powered by Ollama and local transcript retrieval.
 - **Categories**: Browse videos by series (e.g., "Math Group", "Morphology", "Livestreams") or type.
 - **Knowledge Graph**: Visualize relationships between speakers, concepts, and entities (future integration with SurrealDB).
 
 ## Architecture
 
-The interface is built with a **backend-heavy** approach using FastAPI and HTMX principles (though implemented via vanilla JS fetching for dynamic components):
+The interface is a FastAPI backend with a vanilla JavaScript SPA that fetches JSON and renders dynamic components:
 
 ### Backend (`app.py`)
 
@@ -36,9 +36,9 @@ The interface is built with a **backend-heavy** approach using FastAPI and HTMX 
 
 - **HTML**: `index.html` (single entry point)
 - **CSS**: `styles.css` (custom CSS variables, dark mode default)
-- **JavaScript**: `app.js` (client-side router, state management, API calls)
-  - **Router**: Hash-based routing (`#library`, `#video/ID`, `#chat`)
-  - **Components**: Dynamic DOM creation for video cards, chat bubbles, etc.
+- **JavaScript**: `app.js` (tab switching, state management, API calls)
+  - **Navigation**: Tab switching between library, video detail, knowledge, and chat views.
+  - **Components**: Dynamic DOM creation for video cards, chat bubbles, etc. (all metadata is attribute-safe escaped; video IDs are validated to the canonical 11-character YouTube form).
   - **State**: Central `state` object for current view, search query, and pagination.
 
 ### Source Structure
@@ -83,8 +83,8 @@ src/journal_utilities/interface/
   explicitly only when remote access is intended.
 - CORS allows only explicit trusted origins. Configure them with the
   comma-separated `JOURNAL_UI_ALLOWED_ORIGINS` environment variable (wildcard
-  `*` is rejected); the default is `http://localhost:8000` and
-  `http://127.0.0.1:8000` (plus the configured `PORT`).
+  `*` is rejected). By default only `http://localhost` and `http://127.0.0.1`
+  on the selected service port are trusted. The default port is 8000.
 - Model-backed chat POSTs (`/api/chat`, `/api/chat/stream`, `/api/chat/clear`)
   require the `X-Chat-Token` header. The app generates a per-process token and
   injects it into the served SPA as `<meta name="chat-token">`; set
@@ -106,10 +106,14 @@ The frontend files are served directly from `src/journal_utilities/interface/sta
 Chat, streaming chat and clear-session requests must be JSON objects with
 string `session_id` (default `default`, at most 200 characters), string `message`
 (default empty, at most 32000 characters), and boolean `use_rag` (default true).
-Chat and streaming require a nonblank message. Clear validates provided fields
-but does not require a message. Malformed JSON or an empty required message
-returns 400; invalid shapes/types return 422; byte or field limits return 413
-before a provider request or streaming response starts.
+All chat routes require `Content-Type: application/json` (other media types return
+415, blocking cross-origin simple-request form/text bypasses). Chat and streaming
+require a nonblank message. Clear validates provided fields but does not require a
+message. Malformed JSON or an empty required message returns 400; invalid
+shapes/types return 422; byte or field limits return 413 before a provider request
+or streaming response starts. The server issues unguessable `chat_…` session IDs
+(returned in the JSON response and the `X-Chat-Session-Id` streaming header) rather
+than trusting client-chosen session keys.
 
 The application retains at most 387424 body bytes before JSON decoding and
 rejects an over-limit chunk before appending it. Streamed bytes are checked even
@@ -120,6 +124,9 @@ Video pagination requires offset >= 0 and limit 1..200. Search requires limit
 1..100; internal unlimited search remains available through `limit=None`.
 
 `run.py serve` uses the configured corpus and refuses occupied ports without
-terminating another process. Browser fixtures must use canonical 11-character
-YouTube IDs; external thumbnails, fonts and embedded video still need network
-access independently of the locally served transcript.
+terminating another process. Empty configured or `HOST` values bind loopback
+(`127.0.0.1`); non-loopback binding is an explicit opt-in. CORS trusts only an
+explicit origin allowlist (`CORS_ALLOW_ORIGINS`, defaulting to the local SPA
+origins) and never mirrors the request `Host` header. Browser fixtures must use
+canonical 11-character YouTube IDs; external thumbnails, fonts and embedded video
+still need network access independently of the locally served transcript.

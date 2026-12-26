@@ -40,7 +40,7 @@ def test_build_item_payload_and_site(tmp_path: Path) -> None:
         "category": "Livestream",
         "episode": "1",
         "parts": [
-            {"video_id": "test_vid_123", "title": "Part 1", "speakers": {"SPEAKER_00": "Daniel"}}
+            {"video_id": "testvid0001", "title": "Part 1", "speakers": {"SPEAKER_00": "Daniel"}}
         ],
     }
     (item_dir / "metadata.json").write_text(json.dumps(meta), encoding="utf-8")
@@ -201,8 +201,8 @@ def _m4_journal(tmp_path: Path) -> Path:
             "paper_title": "Transcript of: First Talk",
             "parts": [
                 {
-                    "video_id": "vid0001",
-                    "url": "https://www.youtube.com/watch?v=vid0001",
+                    "video_id": "vid00000001",
+                    "url": "https://www.youtube.com/watch?v=vid00000001",
                     "title": "Part 1",
                     "upload_date": "20210621",
                     "duration": 300.0,
@@ -217,7 +217,7 @@ def _m4_journal(tmp_path: Path) -> Path:
             "series": series,
             "item": "2022 Talk Two",
             "title": "Second Talk",
-            "parts": [{"video_id": "vid0002", "title": "Only part"}],
+            "parts": [{"video_id": "vid00000002", "title": "Only part"}],
         },
     ]
     for meta in metas:
@@ -274,7 +274,7 @@ def test_build_site_static_pages_emits_per_item_bundle(tmp_path: Path) -> None:
     assert "<p>hello and welcome</p>" in html_a
     assert "<p>second paragraph</p>" in html_a
     # YouTube-nocookie embed per part.
-    assert 'src="https://www.youtube-nocookie.com/embed/vid0001"' in html_a
+    assert 'src="https://www.youtube-nocookie.com/embed/vid00000001"' in html_a
     # Navigation: next sibling in series (percent-encoded) + SPA player link.
     assert f'href="../../{enc_series}/2022%20Talk%20Two/"' in html_a
     assert (
@@ -318,15 +318,15 @@ def test_item_page_jsonld_video_object_and_dataset(tmp_path: Path) -> None:
     assert ds["isPartOf"]["name"] == "Active Inference Journal"
 
     vo = videos[0]
-    assert vo["embedUrl"] == "https://www.youtube-nocookie.com/embed/vid0001"
-    assert vo["thumbnailUrl"] == ["https://i.ytimg.com/vi/vid0001/hqdefault.jpg"]
+    assert vo["embedUrl"] == "https://www.youtube-nocookie.com/embed/vid00000001"
+    assert vo["thumbnailUrl"] == ["https://i.ytimg.com/vi/vid00000001/hqdefault.jpg"]
     assert vo["inLanguage"] == "en"
     assert vo["uploadDate"] == "2021-06-21"  # ISO 8601 from parts[].upload_date
     assert vo["description"] == "Transcript of: First Talk"
     clip = vo["hasPart"][0]
     assert clip["@type"] == "Clip"
     assert clip["startOffsetTime"] == 0
-    assert clip["url"] == "https://www.youtube.com/watch?v=vid0001&t=0"
+    assert clip["url"] == "https://www.youtube.com/watch?v=vid00000001&t=0"
 
 
 def test_item_page_languages_cover_both_dir_spellings(tmp_path: Path) -> None:

@@ -11,6 +11,7 @@ from journal_utilities.youtube.youtube import (
     YOUTUBE_ID_PATTERN,
     extract_youtube_id,
     is_video_private,
+    load_registered_private_video_ids,
     mark_video_private,
 )
 
@@ -151,6 +152,43 @@ class TestIsVideoPrivate:
         monkeypatch.setenv("PRIVATE_VIDEOS_PATH", str(registry))
 
         assert is_video_private("dQw4w9WgXcQ") is False
+
+    def test_legacy_journal_videos_schema_is_honored(self, tmp_path, monkeypatch):
+        """Journal-written ``videos[].video_id`` records are recognized too."""
+        registry = tmp_path / "private_videos.json"
+        registry.write_text(
+            json.dumps({"videos": [{"video_id": "vidprivate1", "title": "Secret"}]}),
+            encoding="utf-8",
+        )
+        monkeypatch.setenv("PRIVATE_VIDEOS_PATH", str(registry))
+
+        assert is_video_private("vidprivate1") is True
+        assert is_video_private("vidpublic01") is False
+
+    def test_registry_union_consults_runtime_and_journal(self, tmp_path, monkeypatch):
+        runtime = tmp_path / "runtime.json"
+        runtime.write_text(
+            json.dumps({"private_video_ids": ["runtimeid1"]}), encoding="utf-8"
+        )
+        legacy = (
+            tmp_path
+            / "journal"
+            / "data"
+            / "video"
+            / "activeinferenceinstitute"
+            / "private_videos.json"
+        )
+        legacy.parent.mkdir(parents=True)
+        legacy.write_text(
+            json.dumps({"videos": [{"video_id": "journalid1"}]}), encoding="utf-8"
+        )
+        monkeypatch.setenv("PRIVATE_VIDEOS_PATH", str(runtime))
+
+        assert load_registered_private_video_ids(tmp_path / "journal") == {
+            "journalid1",
+            "runtimeid1",
+        }
+        assert is_video_private("runtimeid1") is True
 
 
 class TestMarkVideoPrivate:

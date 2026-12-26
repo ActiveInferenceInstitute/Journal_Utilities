@@ -33,9 +33,9 @@ exact sync command instead of a traceback.
 | `lint` | `ruff check src/ tests/ scripts/` | Ruff rules from `pyproject.toml` |
 | `format` | `ruff format --check src/ tests/ scripts/` | Formatting (`ruff format` replaced black) |
 | `types` | `mypy src` | Strict typing over the package (per-module overrides documented in `pyproject.toml`) |
-| `test` | `pytest tests/ -q` with `CI=true` | The CI selection: same suite, [live YouTube requests](../tests/journal_utilities/_live_youtube.py) self-skip; counts are in the generated page |
-| `test-cov` | `pytest tests/ -q --cov=src --cov-report=term-missing` with `CI=true` | The same CI selection under coverage, enforcing `[tool.coverage.report] fail_under`; this is the arm CI runs |
-| `test-full` | `pytest tests/ -q --cov=src --cov-report=term-missing` | Everything this host can reach, including live downloads, plus coverage |
+| `test` | `pytest tests/ -q -m "not live"` with `CI=true` | The CI selection: same suite, [live YouTube requests](../tests/journal_utilities/_live_youtube.py) self-skip and live Cohere integration tests are excluded; counts are in the generated page |
+| `test-cov` | `pytest tests/ -q -m "not live" --cov=src --cov-report=term-missing` with `CI=true` | The same CI selection under coverage, enforcing `[tool.coverage.report] fail_under`; this is the arm CI runs |
+| `test-full` | `pytest tests/ -q -m "live or not live" --cov=src --cov-report=term-missing` | Everything this host can reach, including live downloads/API tests, plus coverage |
 | `docs` | `python scripts/gate/check_docs.py` | Existing relative-link and docs-index checks, plus canonical Publishing artifact digests and the lead's drift selftest |
 | `gnn` | `uv run --no-project --with … python scripts/gnn_conformance.py` | The pinned parser parses and type-checks the GNN sketches |
 
@@ -72,8 +72,8 @@ See [Publishing integration](workflows/publishing.md) for provenance and digests
 | `.github/workflows/artifact-guard.yml` | `no-tracked-artifacts` | `No tracked *.log / *.part / *.ytdl / .DS_Store` | `git ls-files` check |
 
 Both `test.yml` jobs use `actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1`
-(v7.0.1) and `astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2`
-(v10.3.3, caching enabled). This repository does not use a composite
+(v7.0.1) and `astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951`
+(v10.4.2, caching enabled). This repository does not use a composite
 `setup-python-uv` action; the `gate` job syncs the single locked environment above,
 and the `gnn` job installs only the pinned parser.
 

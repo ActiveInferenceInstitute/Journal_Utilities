@@ -124,8 +124,32 @@ Hello world
         result = txt.read_text()
         assert "Hello world" in result
         assert "This is a test" in result
-        # Duplicate "Hello world" should be deduplicated
-        assert result.count("Hello world") == 1
+        # Legitimate later repetition is preserved (no global dedup).
+        assert result.count("Hello world") == 2
+
+    def test_preserves_numeric_dialogue_and_collapses_adjacent_rollover(self, tmp_path: Path):
+        vtt_content = """WEBVTT
+
+00:00:01.000 --> 00:00:05.000
+Rolling line
+
+00:00:05.000 --> 00:00:10.000
+Rolling line
+Second line
+
+00:00:10.000 --> 00:00:15.000
+1984
+
+00:00:15.000 --> 00:00:20.000
+1984
+"""
+        vtt = tmp_path / "test.vtt"
+        txt = tmp_path / "test.txt"
+        vtt.write_text(vtt_content)
+
+        _convert_vtt_to_text(vtt, txt)
+
+        assert txt.read_text().splitlines() == ["Rolling line", "Second line", "1984"]
 
     def test_strips_html_tags(self, tmp_path: Path):
         vtt_content = """WEBVTT
@@ -210,33 +234,77 @@ class TestSkipExisting:
 
     def test_transcript_skip_existing(self, tmp_path: Path):
         """Skip download when transcript already exists."""
+        video_id = "abc12345678"
         transcript_dir = tmp_path / "transcripts"
         transcript_dir.mkdir()
-        (transcript_dir / "abc123.txt").write_text("existing transcript")
+        (transcript_dir / f"{video_id}.txt").write_text("existing transcript")
 
-        result = download_transcript("abc123", tmp_path, skip_existing=True)
+        result = download_transcript(video_id, tmp_path, skip_existing=True)
         assert result.status == DownloadStatus.SKIPPED
         assert result.path is not None
-        assert "abc123.txt" in result.path
+        assert f"{video_id}.txt" in result.path
 
     def test_audio_skip_existing(self, tmp_path: Path):
         """Skip download when audio already exists."""
+        video_id = "abc12345678"
         audio_dir = tmp_path / "audio"
         audio_dir.mkdir()
-        (audio_dir / "abc123.mp3").write_text("fake audio")
+        (audio_dir / f"{video_id}.mp3").write_text("fake audio")
 
-        result = download_audio("abc123", tmp_path, audio_format="mp3", skip_existing=True)
+        result = download_audio(video_id, tmp_path, audio_format="mp3", skip_existing=True)
         assert result.status == DownloadStatus.SKIPPED
-        assert "abc123.mp3" in result.path
+        assert f"{video_id}.mp3" in result.path
 
     def test_video_skip_existing(self, tmp_path: Path):
         """Skip download when video already exists."""
+        video_id = "abc12345678"
         video_dir = tmp_path / "video"
         video_dir.mkdir()
-        (video_dir / "abc123.mp4").write_text("fake video")
+        (video_dir / f"{video_id}.mp4").write_text("fake video")
 
-        result = download_video("abc123", tmp_path, skip_existing=True)
+        result = download_video(video_id, tmp_path, skip_existing=True)
         assert result.status == DownloadStatus.SKIPPED
+
+
+class TestInputValidation:
+    """Malformed IDs and partial artifacts must never produce SUCCESS."""
+
+    def test_traversal_video_id_is_rejected_before_path_use(self, tmp_path: Path):
+        for bad in ("../../escape", "abc/def", "toolong123456", "short", ""):
+            assert download_transcript(bad, tmp_path).status == DownloadStatus.FAILED
+            assert download_audio(bad, tmp_path).status == DownloadStatus.FAILED
+            assert download_video(bad, tmp_path).status == DownloadStatus.FAILED
+        assert list(tmp_path.rglob("*.*")) == []
+
+    def test_audio_part_sidecar_is_not_reported_as_complete(self, tmp_path: Path):
+        video_id = "abc12345678"
+        audio_dir = tmp_path / "audio"
+        audio_dir.mkdir(parents=True)
+        (audio_dir / f"{video_id}.mp3.part").write_text("partial")
+
+        class Proc:
+            returncode = 0
+
+        with patch("journal_utilities.download.downloader.subprocess.run", return_value=Proc()):
+            result = download_audio(video_id, tmp_path, audio_format="mp3", skip_existing=False)
+
+        assert result.status == DownloadStatus.FAILED
+        assert "no audio file" in (result.error or "")
+
+    def test_video_part_sidecar_is_not_reported_as_complete(self, tmp_path: Path):
+        video_id = "abc12345678"
+        video_dir = tmp_path / "video"
+        video_dir.mkdir(parents=True)
+        (video_dir / f"{video_id}.mp4.part").write_text("partial")
+
+        class Proc:
+            returncode = 0
+
+        with patch("journal_utilities.download.downloader.subprocess.run", return_value=Proc()):
+            result = download_video(video_id, tmp_path, skip_existing=False)
+
+        assert result.status == DownloadStatus.FAILED
+        assert "no video file" in (result.error or "")
 
 
 # ---------------------------------------------------------------------------
@@ -292,6 +360,28 @@ class TestDownloadManifest:
         path = tmp_path / "a" / "b" / "manifest.json"
         save_download_manifest([], path)
         assert path.exists()
+
+    def test_incremental_run_merges_prior_asset_records(self, tmp_path: Path):
+        path = tmp_path / "manifest.json"
+        first = VideoDownloadSummary(
+            video_id="abc12345678",
+            results=[
+                DownloadResult("abc12345678", "transcript", DownloadStatus.SUCCESS, path="/x/t.txt"),
+                DownloadResult("abc12345678", "audio", DownloadStatus.SUCCESS, path="/x/a.mp3"),
+            ],
+        )
+        save_download_manifest([first], path)
+        second = VideoDownloadSummary(
+            video_id="abc12345678",
+            results=[DownloadResult("abc12345678", "audio", DownloadStatus.FAILED, error="timeout")],
+        )
+        save_download_manifest([second], path)
+
+        loaded = load_download_manifest(path)
+        assert len(loaded) == 1
+        by_asset = {r.asset_type: r for r in loaded[0].results}
+        assert by_asset["transcript"].status == DownloadStatus.SUCCESS
+        assert by_asset["audio"].status == DownloadStatus.FAILED
 
 
 # ---------------------------------------------------------------------------

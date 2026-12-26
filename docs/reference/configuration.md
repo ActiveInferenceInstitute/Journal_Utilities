@@ -2,8 +2,8 @@
 
 Journal Utilities is configured via a single `config.ini` file in the project root.
 This file controls the pipeline's behavior across download, export, and interface
-serving. Secrets and machine-specific values live in `.env` (see
-[Environment Variables](#environment-variables) below and `.env.example`).
+serving. Supply secrets and machine-specific overrides as
+[environment variables](#environment-variables); see `.env.example`.
 
 ## File Format
 
@@ -71,8 +71,11 @@ Controls the Web UI (`uv run python run.py serve`).
 
 | Key | Default | Description |
 | :--- | :--- | :--- |
-| `host` | `127.0.0.1` | Bind address (loopback by default; set explicitly to expose). |
-| `port` | `8000` | Port to listen on. |
+| `host` | `127.0.0.1` | Bind address. An empty value binds to loopback. Set a non-loopback address explicitly to allow remote access. |
+| `port` | `8000` | Port to listen on. An empty value uses the default. |
+
+`run.py serve` checks the selected bind address and port and leaves any existing
+listener untouched.
 
 ### `[database]`
 
@@ -81,6 +84,11 @@ environment-driven: `journal_utilities.data` reads `DB_URL` / `DB_USER` /
 `DB_PASSWORD` / `DB_NAME` / `DB_NAMESPACE`, and `journal_utilities.rag` reads the
 `SURREALDB_*` equivalents (see `.env.example`). The values below mirror the common
 defaults.
+
+`make db-start` binds SurrealDB to loopback (`DB_BIND=127.0.0.1:8080`) and stores
+its data in the gitignored `data/database/`. A non-loopback `DB_BIND` is refused
+while `DB_PASS` is still the default `root`, so local-only access is the safe
+default.
 
 | Key | Default | Description |
 | :--- | :--- | :--- |
@@ -105,9 +113,10 @@ Controls the default pipeline steps (`uv run python run.py` with no subcommand).
 
 ## Environment Variables
 
-Secrets and machine-specific values are kept in a `.env` file (copy
-`.env.example`, never commit the real `.env`). `run.py` loads it for the CLI; the
-modules below read the individual variables.
+`run.py` does not load `.env` automatically. Export the variables required for
+your command or explicitly load them with your environment manager before
+launching the CLI. If you keep a local `.env`, copy `.env.example` and never
+commit the real file.
 
 | Variable | Used By | Purpose |
 | :--- | :--- | :--- |
@@ -120,5 +129,12 @@ modules below read the individual variables.
 | `CHAT_MAX_CONTEXT` / `CHAT_MAX_HISTORY` / `CHAT_MAX_SESSIONS` | chat (`chat_engine.py`) | Context size, history length, session cap — see `docs/operations/chat_engine.md`. |
 | `DB_URL` / `DB_USER` / `DB_PASSWORD` / `DB_NAME` / `DB_NAMESPACE` | `journal_utilities.data` | SurrealDB connection — see `docs/reference/data.md`. |
 | `SURREALDB_URL` / `SURREALDB_USERNAME` / `SURREALDB_PASSWORD` / `SURREALDB_DATABASE` / `SURREALDB_NAMESPACE` | `journal_utilities.rag` | SurrealDB graph connection — see `docs/operations/rag.md`. |
-| `PRIVATE_VIDEOS_PATH` | `journal_utilities.youtube` | Where the private-video registry is stored (default: `<repo>/data/private_videos.json`). |
-| `PORT` / `HOST` | Web UI (`interface/app.py`) | Web UI host/port overrides (defaults `8000` / `127.0.0.1`). |
+| `PRIVATE_VIDEOS_PATH` | `journal_utilities.youtube` | Where the private-video registry is stored (default: `<repo>/data/private_videos.json`, gitignored). Readers accept both `private_video_ids` and legacy `videos[].video_id`. |
+| `PORT` / `HOST` | Web UI (`interface/app.py`, `run.py serve`) | Port and bind address overrides. With `run.py serve`, an unset `HOST` or empty or unset `PORT` uses the INI setting. An explicitly empty `HOST` binds to loopback. Defaults are `8000` and `127.0.0.1`. |
+| `JOURNAL_UI_ALLOWED_ORIGINS` / `CORS_ALLOW_ORIGINS` | Web UI (`interface/app.py`) | Comma-separated browser-origin allowlist; `*` is rejected. If set, `JOURNAL_UI_ALLOWED_ORIGINS` takes precedence, with an empty value granting no cross-origin access. Otherwise a nonempty `CORS_ALLOW_ORIGINS` overrides the local default below. |
+
+The default CORS origins are HTTP `localhost`, `127.0.0.1`, and any additional
+loopback IP selected as the bind host, on the selected port. With `run.py serve`
+this includes a port set only in `[interface]`. A non-loopback bind address does
+not add a trusted origin. Port `0` selects an ephemeral port and supplies no
+default cross-origin access.

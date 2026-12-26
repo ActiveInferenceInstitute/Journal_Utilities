@@ -39,6 +39,16 @@ class TestBuildWorklist:
         assert [w["rel"] for w in work] == ["A/needs_it"]
         assert work[0]["vids"] == ["vid00000001"]
 
+    def test_private_registry_private_video_ids_schema(self, tmp_path):
+        _make_item(tmp_path, "A/all_private", ["vidprivate1"])
+        (tmp_path / SRC_PREFIX / "private_videos.json").write_text(
+            json.dumps({"private_video_ids": ["vidprivate1"]})
+        )
+        excluded = []
+        work = build_worklist(tmp_path, excluded)
+        assert work == []
+        assert excluded == ["A/all_private"]
+
     def test_private_unlisted_never_transcribed(self, tmp_path):
         _make_item(tmp_path, "A/empty_parts", [])
         _make_item(tmp_path, "A/all_private", ["vidprivate1"])
@@ -51,6 +61,32 @@ class TestBuildWorklist:
         assert [w["rel"] for w in work] == ["A/mixed"]
         assert work[0]["vids"] == ["vid00000001"]
         assert excluded == ["A/all_private", "A/empty_parts"]
+
+    def test_runtime_registry_via_private_videos_path_is_consulted(self, tmp_path, monkeypatch):
+        _make_item(tmp_path, "A/runtime_private", ["vidprivate2"])
+        runtime = tmp_path / "runtime" / "private_videos.json"
+        runtime.parent.mkdir()
+        runtime.write_text(json.dumps({"private_video_ids": ["vidprivate2"]}))
+        monkeypatch.setenv("PRIVATE_VIDEOS_PATH", str(runtime))
+        excluded = []
+        assert build_worklist(tmp_path, excluded) == []
+        assert excluded == ["A/runtime_private"]
+
+    def test_resolver_unions_runtime_and_legacy_journal_registries(self, tmp_path, monkeypatch):
+        _make_item(tmp_path, "A/legacy_private", ["vidprivate1"])
+        _make_item(tmp_path, "A/runtime_private", ["vidprivate2"])
+        _make_item(tmp_path, "A/public", ["vidpublic01"])
+        (tmp_path / SRC_PREFIX / "private_videos.json").write_text(
+            json.dumps({"videos": [{"video_id": "vidprivate1"}]})
+        )
+        runtime = tmp_path / "runtime" / "private_videos.json"
+        runtime.parent.mkdir()
+        runtime.write_text(json.dumps({"private_video_ids": ["vidprivate2"]}))
+        monkeypatch.setenv("PRIVATE_VIDEOS_PATH", str(runtime))
+        excluded = []
+        work = build_worklist(tmp_path, excluded)
+        assert [w["rel"] for w in work] == ["A/public"]
+        assert excluded == ["A/legacy_private", "A/runtime_private"]
 
 
 class TestWriteJournalTranscript:

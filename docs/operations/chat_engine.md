@@ -4,11 +4,11 @@ The **Chat Engine** (`src/journal_utilities/interface/chat_engine.py`) powers th
 
 ## Architecture
 
-1. **Search Index**: High-speed, in-memory BM25 search index (`src/journal_utilities/interface/data_loader.py`) loads all available transcripts.
+1. **Search Index**: An in-memory token-IDF search index (`src/journal_utilities/interface/data_loader.py`) loads all available transcripts.
 2. **Context Retrieval**: When a user asks a question, the engine retrieves the top 3 most relevant transcript chunks (≈ 2600 chars each — `CHAT_MAX_CONTEXT // 3`).
-3. **Prompt Construction**: System prompts inject the retrieved context and the user's query into the LLM context window.
-4. **Inference**: The engine communicates with a local Ollama instance to generate the response.
-5. **Streaming**: Responses are streamed to the frontend via Server-Sent Events (SSE) for a real-time experience.
+3. **Prompt Construction**: The retained history is system prompt + bounded recent turns; the retrieved RAG context is prepended to the current user message for that request only and is not stored in history. Total history characters are capped by `CHAT_MAX_HISTORY_CHARS` and the last `CHAT_MAX_HISTORY` turns are kept.
+4. **Inference**: The engine communicates with a local Ollama instance to generate the response. Non-streaming and streaming calls both check HTTP status and Ollama `error` payloads; failures surface an error (an SSE `error` event when streaming) and do not add the failed turn to history.
+5. **Streaming**: Responses are streamed to the frontend via Server-Sent Events (SSE) for a real-time experience. The server issues unguessable session IDs instead of trusting a client-generated session key.
 
 ### RAG Data Flow
 
@@ -26,7 +26,7 @@ sequenceDiagram
     API->>E: chat_stream(query)
     E->>S: search(query)
     S-->>E: Top 3 Transcripts
-    E->>E: Construct System Prompt
+    E->>E: Prepend context to current turn
     E->>LLM: Stream Response
     LLM-->>FE: SSE Tokens
     FE-->>U: Updates UI
@@ -42,6 +42,7 @@ The Chat Engine is configured via environment variables or `config.ini`:
 | `OLLAMA_MODEL` | `gemma3:4b` | Default model to use (see "Model Selection" below) |
 | `CHAT_MAX_CONTEXT` | `8000` | Max characters of transcript context to inject |
 | `CHAT_MAX_HISTORY` | `10` | Max number of previous messages to keep in history |
+| `CHAT_MAX_HISTORY_CHARS` | `32000` | Max total characters of retained prompt history sent to Ollama |
 | `CHAT_MAX_SESSIONS` | `200` | Max number of in-memory chat sessions |
 
 ## Smart Model Selection

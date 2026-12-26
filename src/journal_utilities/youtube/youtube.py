@@ -21,6 +21,13 @@ logger = logging.getLogger(__name__)
 YOUTUBE_ID_PATTERN = re.compile(
     r"(?:https?://)?(?:www\.)?(?:youtube\.com/(?:watch\?v=|live/)|youtu\.be/)([a-zA-Z0-9_-]{11})"
 )
+#: Canonical YouTube video ids are exactly 11 URL-safe base64 characters.
+CANONICAL_VIDEO_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{11}$")
+
+
+def is_valid_video_id(video_id: object) -> bool:
+    """Return True when *video_id* is a canonical 11-character YouTube id."""
+    return isinstance(video_id, str) and bool(CANONICAL_VIDEO_ID_PATTERN.fullmatch(video_id))
 
 
 def build_channel_url(channel_id: str) -> str:
@@ -64,13 +71,16 @@ def extract_youtube_id(url: str) -> str | None:
     return match.group(1) if match else None
 
 
-def _private_videos_path() -> Path:
+JOURNAL_PRIVATE_REGISTRY = Path("data/video/activeinferenceinstitute/private_videos.json")
+
+
+def private_videos_path() -> Path:
     """Resolve the private-videos registry path (runtime state, not source).
 
     Honors ``PRIVATE_VIDEOS_PATH``; otherwise resolves under the repo's data
     dir instead of the installed package directory — the package dir is
     read-only under a non-editable install and would dirty a tracked source
-    path (the same rule as the cookie-file policy).
+    path (the same rule as the cookie-file policy). The file is gitignored.
     """
     explicit = os.environ.get("PRIVATE_VIDEOS_PATH")
     if explicit:
@@ -82,6 +92,76 @@ def _private_videos_path() -> Path:
     return current.parent / "private_videos.json"
 
 
+def load_private_video_ids(path: Path) -> set[str]:
+    """Read a private-video registry, accepting both recorded schemas.
+
+    Canonical entries are ``{"private_video_ids": ["<id>", ...]}``. Legacy
+    journal registries use ``{"videos": [{"video_id": "<id>", ...}]}``; both
+    forms are honored so one registry never hides ids written by the other.
+    """
+    registry = Path(path)
+    if not registry.exists():
+        return set()
+    try:
+        data = json.loads(registry.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return set()
+    except (OSError, json.JSONDecodeError, TypeError) as exc:
+        logger.warning("Error reading private videos file %s: %s", path, exc)
+        return set()
+
+    if not isinstance(data, dict):
+        return set()
+
+    ids: set[str] = set()
+    raw_ids = data.get("private_video_ids")
+    if isinstance(raw_ids, list):
+        ids.update(str(item) for item in raw_ids if isinstance(item, str) and item)
+    videos = data.get("videos")
+    if isinstance(videos, list):
+        for entry in videos:
+            if isinstance(entry, dict) and isinstance(entry.get("video_id"), str):
+                if entry["video_id"]:
+                    ids.add(entry["video_id"])
+    return ids
+
+
+def journal_private_registry_path(journal: Path) -> Path:
+    """Legacy registry location inside a journal checkout, if any readers still use it."""
+    return Path(journal) / JOURNAL_PRIVATE_REGISTRY
+
+
+def private_video_registry_paths(journal: Path | None = None) -> list[Path]:
+    """Canonical runtime registry plus a journal's legacy registry, if present.
+
+    Callers that know the journal path pass it explicitly so custom
+    ``--journal`` checkouts are honored; otherwise the sibling
+    ``ActiveInferenceJournal`` checkout is inferred.
+    """
+    candidates = [private_videos_path()]
+    if journal is not None:
+        legacy_journal_registry = journal_private_registry_path(journal)
+        if legacy_journal_registry not in candidates:
+            candidates.append(legacy_journal_registry)
+        return candidates
+    current = Path(__file__).resolve()
+    for parent in current.parents:
+        if (parent / "pyproject.toml").exists():
+            sibling_registry = parent.parent / "ActiveInferenceJournal" / JOURNAL_PRIVATE_REGISTRY
+            if sibling_registry.exists() and sibling_registry not in candidates:
+                candidates.append(sibling_registry)
+            break
+    return candidates
+
+
+def load_registered_private_video_ids(journal: Path | None = None) -> set[str]:
+    """Union private video ids across the runtime and legacy journal registries."""
+    ids: set[str] = set()
+    for path in private_video_registry_paths(journal):
+        ids.update(load_private_video_ids(path))
+    return ids
+
+
 def is_video_private(youtube_id: str) -> bool:
     """
     Check if a YouTube video ID is marked as private.
@@ -90,19 +170,9 @@ def is_video_private(youtube_id: str) -> bool:
         youtube_id: 11-character YouTube video ID
 
     Returns:
-        True if the video is marked as private in the local list
+        True if the video is marked as private in any configured registry
     """
-    private_videos_file = _private_videos_path()
-
-    if private_videos_file.exists():
-        try:
-            with open(private_videos_file, encoding="utf-8") as f:
-                private_data = json.load(f)
-                return youtube_id in private_data.get("private_video_ids", [])
-        except (OSError, json.JSONDecodeError) as e:
-            logger.warning("Error reading private videos file: %s", e)
-
-    return False
+    return youtube_id in load_registered_private_video_ids()
 
 
 def mark_video_private(youtube_id: str) -> None:
@@ -112,24 +182,28 @@ def mark_video_private(youtube_id: str) -> None:
     Args:
         youtube_id: 11-character YouTube video ID
     """
-    private_videos_file = _private_videos_path()
-
+    private_videos_file = private_videos_path()
     private_data: dict = {"private_video_ids": []}
 
     if private_videos_file.exists():
         try:
-            with open(private_videos_file, encoding="utf-8") as f:
-                private_data = json.load(f)
+            loaded = json.loads(private_videos_file.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                private_data = loaded
         except (OSError, json.JSONDecodeError):
             pass
 
-    if youtube_id not in private_data.get("private_video_ids", []):
-        private_data.setdefault("private_video_ids", []).append(youtube_id)
+    ids = load_private_video_ids(private_videos_file)
+    if youtube_id not in ids:
+        ids.add(youtube_id)
+        private_data["private_video_ids"] = sorted(ids)
 
-        private_videos_file.parent.mkdir(parents=True, exist_ok=True)
-        with open(private_videos_file, "w", encoding="utf-8") as f:
-            json.dump(private_data, f, indent=2)
+        from journal_utilities.utils.atomic import atomic_write_text
 
+        atomic_write_text(
+            private_videos_file,
+            json.dumps(private_data, indent=2, ensure_ascii=False) + "\n",
+        )
         logger.info("Marked video %s as private", youtube_id)
 
 

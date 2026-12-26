@@ -6,8 +6,9 @@ from pathlib import Path
 import pytest
 from dotenv import load_dotenv
 
-# Load .env file first to get real API keys if present
-env_file = Path(__file__).parent.parent.parent / ".env"
+# Load the repository .env early (during collection, before skipif checks) so
+# real integration credentials are not masked by placeholder values.
+env_file = Path(__file__).resolve().parents[3] / ".env"
 if env_file.exists():
     load_dotenv(env_file)
 

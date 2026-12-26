@@ -36,6 +36,9 @@ from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
+REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "src"))
+
 TARGET_LANGS = ["es", "fr", "de", "pt", "it", "nl", "ru", "ja", "ko", "zh-Hans", "zh-Hant"]
 LANGUAGE_NAMES = {
     "es": "Spanish",
@@ -223,7 +226,9 @@ def translate_srt(
     parsed: list[tuple[list[str], list[str]]] = []
     for block in blocks:
         lines = [ln for ln in block.split("\n")]
-        body = [ln for ln in lines if ln.strip() and "-->" not in ln and not ln.strip().isdigit()]
+        timing = next((i for i, ln in enumerate(lines) if "-->" in ln), None)
+        body = lines[timing + 1 :] if timing is not None else []
+        body = [ln for ln in body if ln.strip()]
         parsed.append((lines, body))
 
     cue_indexes = [i for i, (_, b) in enumerate(parsed) if b]
@@ -244,11 +249,12 @@ def translate_srt(
     rebuilt = []
     for i, (lines, body) in enumerate(parsed):
         if body:
+            timing = next((j for j, ln in enumerate(lines) if "-->" in ln), len(lines) - 1)
             txt = new_text.get(i)
             if txt is None:
                 txt = "\n".join(body)  # fallback: keep source text
-            kept = [ln for ln in lines if not ln.strip() or "-->" in ln or ln.strip().isdigit()]
-            rebuilt.append("\n".join(kept + ([txt] if txt else [])))
+            prefix = lines[: timing + 1]
+            rebuilt.append("\n".join(prefix + ([txt] if txt else [])))
         else:
             rebuilt.append("\n".join(lines))
     result = "\n\n".join(rebuilt) + "\n"
@@ -389,6 +395,7 @@ def main() -> int:
     produced = 0
     skipped = 0
     falls = 0
+    failed_files = 0
     started = time.time()
     for idx, srt in enumerate(real_files, 1):
         item_dir = srt.parent.parent
@@ -406,9 +413,12 @@ def main() -> int:
             except Exception as e:
                 print(f"  ! {srt.name[:40]} [{lang}] ERROR: {e}")
                 falls += 1
+                failed_files += 1
                 continue
             trans_dir.mkdir(parents=True, exist_ok=True)
-            (trans_dir / dest_name).write_text(translated, encoding="utf-8")
+            from journal_utilities.utils.atomic import atomic_write_text
+
+            atomic_write_text(trans_dir / dest_name, translated)
             produced += 1
             falls += failed
             if failed:
@@ -421,9 +431,9 @@ def main() -> int:
     el = time.time() - started
     print(
         f"\nDone. Produced {produced} translation files, skipped {skipped} existing, "
-        f"{falls} fallback batch(es), in {el:.0f}s."
+        f"{falls} fallback batch(es), {failed_files} failed file(s), in {el:.0f}s."
     )
-    return 0
+    return 1 if failed_files else 0
 
 
 if __name__ == "__main__":
