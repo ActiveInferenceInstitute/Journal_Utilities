@@ -267,3 +267,23 @@ def test_speaker_turns_preserve_text_word_order_and_real_intervals():
     assert "".join(turn["text"] for turn in turns) == text
     assert [word for turn in turns for word in turn["words"]] == words
     assert [(turn["start"], turn["end"]) for turn in turns] == [(0.0, 1.0), (2.0, 2.5)]
+
+
+@pytest.mark.parametrize("bounds", [{}, {"start": 0.0, "end": 2.0}])
+def test_untimed_speaker_runs_keep_labels_text_and_source_bounds(bounds):
+    from journal_utilities.transcribe.speaker_backend import _split_speaker_turns
+
+    text = "  ♪  hello ! "
+    words = [
+        {"word": "♪", "speaker": "A"},
+        {"word": "hello", "speaker": "B", "start": 0.5, "end": 1.0},
+        {"word": "!", "speaker": "C"},
+    ]
+    turns = _split_speaker_turns({**bounds, "text": text, "words": words})
+    assert [turn["speaker"] for turn in turns] == ["A", "B", "C"]
+    assert "".join(turn["text"] for turn in turns) == text
+    assert [word for turn in turns for word in turn["words"]] == words
+    assert (turns[1]["start"], turns[1]["end"]) == (0.5, 1.0)
+    for turn in (turns[0], turns[2]):
+        assert {k: turn[k] for k in ("start", "end") if k in turn} == bounds
+        assert "start" not in turn["words"][0] and "end" not in turn["words"][0]

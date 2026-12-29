@@ -116,7 +116,10 @@ only in `metadata.json` `parts[].speakers` (see [`JOURNAL_SCHEMA.md`](../referen
 
 The journal workflow is resumable and defaults to a dry-run plan. Use the
 same journal and cache paths for both commands. The run command writes
-complete items to that checkout.
+complete items to that checkout. Uncached WAV downloads use the shared
+browser User-Agent and a 600-second timeout. Only completed downloads enter
+the cache. A timeout or alignment failure skips the affected item, allows
+later items to run and makes the command exit nonzero.
 
 ```sh
 uv run --frozen python scripts/transcribe_worklist.py \
@@ -175,7 +178,9 @@ recognition with the standard `large-v3` model. TorchAudio's English wav2vec2
 checkpoint and CTC alignment assign word intervals and scores. Community-1
 assigns speakers by overlap with those intervals. Speaker changes in the
 aligned words remain visible in the simplified files. Unalignable words
-retain their text. On macOS, the service uses one persistent recognition worker so
+retain their text. A speaker turn with no aligned words keeps its label
+and the parent segment's available bounds. Its words remain untimed.
+On macOS, the service uses one persistent recognition worker so
 PyAV and TorchCodec load their FFmpeg libraries into separate processes.
 
 - `.json` contains the full segment and word data.

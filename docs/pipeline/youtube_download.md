@@ -55,8 +55,23 @@ src/journal_utilities/
 ### `downloader.py` Strategy
 
 1. **Transcript**:
-    - Attempt `yt-dlp` (subtitles).
-    - Fallback to `youtube_transcript_api` (unofficial API).
+    - Run `yt-dlp` in a fresh subtitle directory for each attempt. Publication
+      requires a successful exit and a WebVTT file with text in at least one
+      valid timed cue. The converter skips malformed or untimed blocks and
+      collapses adjacent repeated lines in rolling captions. Temporary
+      subtitles are removed and legacy VTTs stay untouched.
+    - A first VTT download writes TXT alone. If a previous API download left
+      JSON for chapter generation, the refresh replaces both files from the
+      same cleaned cues. Each JSON entry holds the text, start in seconds and
+      duration of its cue.
+    - Fall back to `youtube_transcript_api` when that attempt fails. An
+      empty response fails without replacing the previous transcript.
+    - When publishing a pair, the writer stages both files, checks both
+      destinations and keeps a hard link to each existing file until publication
+      succeeds. If a rename fails, it restores the previous files and removes newly
+      published files that had no predecessor. A rollback failure reports
+      the recovery path. Each rename is atomic, but a machine crash can
+      still interrupt the pair.
 2. **Audio**:
     - Attempt download with `hls`, `dash`, and `http` protocols.
     - Rotate clients: `web` -> `ios` -> `android`.
@@ -67,6 +82,7 @@ src/journal_utilities/
 | Flag | Description | Recommendation |
 | :--- | :--- | :--- |
 | `--cookies-from-browser` | Browser to extract cookies from | `chrome` or `firefox` |
+| `--output-dir` | Directory for downloads, manifests and `download.log` | Defaults to `data/output` relative to the working directory |
 | `--transcripts` | Download subtitles | Always use |
 | `--audio` | Download audio (mp3/m4a) | Optional, for podcast/ASR |
 | `--resume` | Skip existing files | Always enable for large channels |

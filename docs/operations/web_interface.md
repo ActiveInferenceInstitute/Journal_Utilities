@@ -21,7 +21,7 @@ The interface is a FastAPI backend with a vanilla JavaScript SPA that fetches JS
 - **Data Loader**: `src/journal_utilities/interface/data_loader.py` loads the JSON manifest and builds the in-memory search index on startup.
 - **API Endpoints**:
   - `GET /api/stats`: Library statistics
-  - `GET /api/videos`: List all videos (paginated, filterable by category)
+  - `GET /api/videos`: List videos by category with pagination. `sort_by=video_id` orders by the record's `id` before pagination. Set `reverse=false` for ascending order.
   - `GET /api/videos/{id}`: Detailed info for a single video
   - `GET /api/transcripts/{id}`: Transcript text for a video
   - `GET /api/audio/{id}`: Stream audio with Range header support

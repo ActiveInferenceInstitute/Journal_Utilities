@@ -293,6 +293,14 @@ class TestDataLoader:
         dates = [r.upload_date for r in records if r.upload_date]
         assert dates == sorted(dates, reverse=True)
 
+    @pytest.mark.parametrize("reverse,expected", [(False, ["a", "b"]), (True, ["c", "b"])])
+    def test_video_id_sort_before_pagination(self, tmp_path, reverse, expected):
+        loader = DataLoader(data_dir=tmp_path)
+        loader.videos = {vid: VideoRecord(id=vid) for vid in ("b", "c", "a")}
+        records, total = loader.get_all_videos(sort_by="video_id", reverse=reverse, limit=2)
+        assert total == 3
+        assert [record.id for record in records] == expected
+
     def test_get_all_videos_sort_ascending(self, data_dir: Path):
         """Videos can be sorted in ascending order."""
         loader = DataLoader(data_dir=data_dir)

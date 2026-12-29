@@ -134,22 +134,25 @@ def _split_speaker_turns(segment: dict[str, Any]) -> list[dict[str, Any]]:
 
     text = segment["text"]
     positions = [match.start() for match in re.finditer(r"\S+", text)]
+    if len(positions) != len(words):
+        raise ValueError("Speaker alignment word count does not match segment text")
     positions[0] = 0
     positions.append(len(text))
     segments = []
     for (begin, speaker), (end, _) in zip(starts, [*starts[1:], (len(words), None)], strict=True):
         run = words[begin:end]
-        timed = [word for word in run if "start" in word]
-        segments.append(
-            {
-                **segment,
-                "speaker": speaker,
-                "text": text[positions[begin] : positions[end]],
-                "words": run,
-                "start": timed[0]["start"],
-                "end": timed[-1]["end"],
-            }
-        )
+        turn = {
+            **segment,
+            "speaker": speaker,
+            "text": text[positions[begin] : positions[end]],
+            "words": run,
+        }
+        # A speaker can have only unaligned tokens. Keep the segment's
+        # original bounds (if supplied) without inventing word timings.
+        timed = [word for word in run if "start" in word and "end" in word]
+        if timed:
+            turn.update(start=timed[0]["start"], end=timed[-1]["end"])
+        segments.append(turn)
     return segments
 
 

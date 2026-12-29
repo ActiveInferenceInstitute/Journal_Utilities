@@ -784,14 +784,17 @@ class ChapterGenerator:
         try:
             with urllib.request.urlopen(req, timeout=180) as resp:
                 data: Any = json.loads(resp.read().decode("utf-8"))
-                choices: Any = data.get("choices", [])
-                if choices:
-                    message: Any = choices[0].get("message", {})
-                    content = message.get("content")
         except Exception as e:
             logger.error("OpenRouter chapter generation request failed: %s", e)
             raise
-        return str(content) if content is not None else ""
+        choices = data.get("choices") if isinstance(data, dict) else None
+        choice = choices[0] if isinstance(choices, list) and choices else None
+        message = choice.get("message") if isinstance(choice, dict) else None
+        content = message.get("content") if isinstance(message, dict) else None
+        if not isinstance(content, str) or not content.strip():
+            logger.warning("OpenRouter returned no usable chapter choice")
+            return ""
+        return content
 
 
 # ---------------------------------------------------------------------------

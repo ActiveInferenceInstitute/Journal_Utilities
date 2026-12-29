@@ -147,11 +147,36 @@ class TestParseSplitFile:
         assert "Session 1:" not in result.description
         assert "Session 2:" not in result.description
 
+    def test_quoted_semicolons_and_trailing_statements(self):
+        text = '00:00 A: "First"\n01:00 B: "Second"\n' + "".join(
+            "CREATE session SET description = 'It\\'s A &amp; B; CREATE session\n"
+            f"Session {i}: talk', episode = {i}, session_name = 'video_sess0{i}';\n"
+            "UPDATE other SET episode = 99, session_name = 'wrong';\n"
+            for i in (1, 2)
+        )
+        result = parse_split_file(text)
+        assert result.description == "It's A &amp; B; CREATE session"
+        assert [s["index"] for s in result.sessions] == [1, 2]
+        assert [s["session_name"] for s in result.sessions] == ["video_sess01", "video_sess02"]
+
     def test_count_mismatch_raises(self):
         text = (FIXTURES / "split_sample.txt").read_text(encoding="utf-8")
         truncated = text[: text.rindex("CREATE session")]
         with pytest.raises(ValueError, match="mismatch"):
             parse_split_file(truncated)
+
+    def test_typographic_quotes_in_headings_and_statement_values(self):
+        text = (
+            "00:00 O’Neill: “Discussion”\n"
+            "CREATE session SET description = 'It’s clear; here is “why” &amp; how.\n"
+            "Session 1: discussion', guests = 'O’Neill', episode = 1,\n"
+            "session_name = 'video_sess01'; UPDATE other SET episode = 99;"
+        )
+        result = parse_split_file(text)
+        assert result.description == "It’s clear; here is “why” &amp; how."
+        assert result.sessions[0]["title"] == "Discussion"
+        assert result.sessions[0]["guests"] == ["O’Neill"]
+        assert result.sessions[0]["index"] == 1
 
 
 class TestMergeEnrichment:

@@ -33,6 +33,7 @@ import sys
 import time
 import urllib.request
 from collections import defaultdict
+from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
@@ -68,6 +69,7 @@ DEFAULT_MODEL = "openai/gpt-4o-mini"
 DEFAULT_BATCH = 60
 DEFAULT_WORKERS = 8
 MAX_RETRIES = 5
+MIN_ECHO_CUES = 8
 
 
 def _post_chat(base_url: str, api_key: str, body: bytes, timeout: int = 180) -> dict:
@@ -83,6 +85,21 @@ def _post_chat(base_url: str, api_key: str, body: bytes, timeout: int = 180) -> 
     )
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.load(r)
+
+
+def _reject_english_echo(texts: list[str], translated: Sequence[str | None]) -> None:
+    """Reject near-verbatim English while allowing brief interjections and fixed terms."""
+    if len(texts) < MIN_ECHO_CUES:
+        return
+    eligible = echoes = 0
+    for src, output in zip(texts, translated, strict=True):
+        value = src.strip()
+        if len(value) <= 3 or value.isdecimal() or value in KEEP_VERBATIM:
+            continue
+        eligible += 1
+        echoes += output == value
+    if eligible and echoes >= 0.9 * eligible:
+        raise ValueError("translation looks like an English echo")
 
 
 def translate_batch(
@@ -121,22 +138,25 @@ def translate_batch(
                 raw = re.sub(r"^```[a-zA-Z]*\n?", "", raw)
                 raw = re.sub(r"\n?```$", "", raw)
             parsed = json.loads(raw)
-            if not isinstance(parsed, list) or len(parsed) != len(texts):
+            if not isinstance(parsed, list):
+                raise ValueError("expected an array of translated cues")
+            if len(parsed) != len(texts):
                 raise ValueError(f"got {len(parsed)} translations for {len(texts)} inputs")
             out = []
-            for i, t in enumerate(parsed):
-                if isinstance(t, list):
-                    t = t[0] if t else ""
-                out.append(str(t or texts[i]).strip())
-            # Lenient echo guard: reject only if nearly all non-trivial cues came
-            # back byte-identical (a degraded full-English response). Short
-            # interjections that legitimately stay unchanged are excluded.
-            trivial = sum(1 for s in texts if len(s.strip()) <= 3)
-            echoes = sum(
-                1 for tr, src in zip(out, texts, strict=True) if tr == src and len(src.strip()) > 3
-            )
-            if len(texts) >= 8 and echoes >= 0.9 * (len(texts) - trivial):
-                raise ValueError("batch looks like an English echo")
+            for t in parsed:
+                # A singleton wrapper is unambiguous. Never discard lines or
+                # choose between alternatives from a multi-element response.
+                if isinstance(t, list) and t:
+                    if len(t) > 1:
+                        raise ValueError("ambiguous translated cue")
+                    t = t[0]
+                if not isinstance(t, str) or not t.strip():
+                    raise ValueError("missing translated cue")
+                text = t.strip().replace("\r\n", "\n").replace("\r", "\n")
+                if re.search(r"\n\s*\n", text):
+                    raise ValueError("unexpected cue separator in translation")
+                out.append(text)
+            _reject_english_echo(texts, out)
             return out
         except Exception as e:
             last_err = e
@@ -211,6 +231,10 @@ def _translate_chunk(
         left, fl = _translate_chunk(gidxs[:mid], parsed, lang, model, api_key, base_url)
         right, fr = _translate_chunk(gidxs[mid:], parsed, lang, model, api_key, base_url)
         left.update(right)
+        # A rejected batch split below the minimum sample size can otherwise
+        # come back unchanged, even when other batches translated correctly.
+        if not (fl or fr):
+            _reject_english_echo(texts, [left[i] for i in gidxs])
         return left, fl + fr
 
 
@@ -219,8 +243,11 @@ def translate_srt(
 ) -> tuple[str, int, int]:
     """Translate an SRT's cue bodies, preserving index/timing/CRLF.
 
-    Returns (new_srt_text, fallback_count, cue_count).
+    Returns (new_srt_text, fallback_count, cue_count). Text with source
+    fallbacks is diagnostic only and must never be published.
     """
+    if batch < 1:
+        raise ValueError("batch size must be positive")
     norm_text = srt_text.replace("\r\n", "\n").replace("\r", "\n")
     blocks = re.split(r"\n\s*\n", norm_text.strip())
     parsed: list[tuple[list[str], list[str]]] = []
@@ -245,6 +272,12 @@ def translate_srt(
             mapping, fb = fut.result()
             new_text.update(mapping)
             fallbacks += fb
+
+    if not fallbacks and len(cue_indexes) >= MIN_ECHO_CUES:
+        # Small user-selected batches may each be below the echo threshold.
+        _reject_english_echo(
+            ["\n".join(parsed[i][1]) for i in cue_indexes], [new_text[i] for i in cue_indexes]
+        )
 
     rebuilt = []
     for i, (lines, body) in enumerate(parsed):
@@ -282,7 +315,7 @@ def existing_translation(item_dir: Path, dest_name: str) -> Path | None:
     """
     for dir_name in ("translations", "Translations"):
         cand = item_dir / dir_name / dest_name
-        if cand.exists():
+        if cand.is_file() and cand.stat().st_size:
             return cand
     return None
 
@@ -405,24 +438,25 @@ def main() -> int:
             if existing_translation(item_dir, dest_name) and not args.force:
                 skipped += 1
                 continue
-            src_text = srt.read_text(encoding="utf-8-sig", errors="replace")
             try:
+                src_text = srt.read_text(encoding="utf-8-sig")
                 translated, failed, ncue = translate_srt(
                     src_text, lang, args.model, api_key, base_url, args.batch, args.workers
                 )
+                falls += failed
+                if failed:
+                    raise ValueError(f"{failed} of {ncue} cues fell back to source text")
+                if not ncue:
+                    raise ValueError("no translatable cues")
+
+                from journal_utilities.utils.atomic import atomic_write_text
+
+                atomic_write_text(trans_dir / dest_name, translated)
             except Exception as e:
                 print(f"  ! {srt.name[:40]} [{lang}] ERROR: {e}")
-                falls += 1
                 failed_files += 1
                 continue
-            trans_dir.mkdir(parents=True, exist_ok=True)
-            from journal_utilities.utils.atomic import atomic_write_text
-
-            atomic_write_text(trans_dir / dest_name, translated)
             produced += 1
-            falls += failed
-            if failed:
-                print(f"  ~ {srt.name[:40]} [{lang}] {failed} batch(es) fell back")
         if idx % 3 == 0:
             el = time.time() - started
             print(
@@ -431,7 +465,7 @@ def main() -> int:
     el = time.time() - started
     print(
         f"\nDone. Produced {produced} translation files, skipped {skipped} existing, "
-        f"{falls} fallback batch(es), {failed_files} failed file(s), in {el:.0f}s."
+        f"{falls} fallback cue(s), {failed_files} failed file(s), in {el:.0f}s."
     )
     return 1 if failed_files else 0
 
