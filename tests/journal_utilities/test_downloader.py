@@ -437,7 +437,22 @@ class TestRealTranscriptDownload:
 class TestTranscriptDownloadOffline:
     """Exercise the real conversion path with only the external process replaced."""
 
-    def test_download_transcript_ytdlp_success_branch(self, tmp_path, monkeypatch):
+    @pytest.fixture(params=[False, True], ids=["clean", "cleanup-error"])
+    def cleanup_fails(self, monkeypatch, request):
+        class FailingCleanup(TemporaryDirectory):
+            def cleanup(self):
+                super().cleanup()
+                raise PermissionError("cannot clean staging directory")
+
+        if request.param:
+            monkeypatch.setattr(
+                "journal_utilities.download.downloader.TemporaryDirectory", FailingCleanup
+            )
+        return request.param
+
+    def test_download_transcript_ytdlp_success_branch(
+        self, tmp_path, monkeypatch, caplog, cleanup_fails
+    ):
         vid = KNOWN_VIDEO_ID
         root = tmp_path / "transcripts"
         root.mkdir()
@@ -465,9 +480,12 @@ class TestTranscriptDownloadOffline:
         assert result.path == str(destination.resolve())
         assert destination.read_text() == "Hello world\nTesting subtitles"
         assert stale.read_text() == "old subtitle"
+        assert ("cannot clean staging directory" in caplog.text) is cleanup_fails
         assert set(root.iterdir()) == {destination, stale}
 
-    def test_vtt_refresh_replaces_existing_api_pair_with_the_same_cues(self, tmp_path, monkeypatch):
+    def test_vtt_refresh_replaces_existing_api_pair_with_the_same_cues(
+        self, tmp_path, monkeypatch, caplog, cleanup_fails
+    ):
         vid = KNOWN_VIDEO_ID
         root = tmp_path / "transcripts"
         root.mkdir()
@@ -502,6 +520,7 @@ class TestTranscriptDownloadOffline:
         assert result.status == DownloadStatus.SUCCESS, result.error
         assert result.path == str(text.resolve())
         cues = json.loads(structured.read_text())
+        assert ("cannot clean staging directory" in caplog.text) is cleanup_fails
         assert cues == [
             {"text": "Hello\nworld", "start": 1.125, "duration": 2.125},
             {"text": "1984", "start": 3.25, "duration": 1.0},
@@ -636,21 +655,9 @@ class TestTranscriptDownloadOffline:
             assert structured.read_bytes() == previous
         assert set(root.iterdir()) == {destination, structured}
 
-    @pytest.mark.parametrize("cleanup_fails", [False, True])
     def test_incomplete_rollback_reports_backup_and_stops_fallback(
         self, tmp_path, monkeypatch, caplog, cleanup_fails
     ):
-        if cleanup_fails:
-
-            class FailingCleanup(TemporaryDirectory):
-                def cleanup(self):
-                    super().cleanup()
-                    raise PermissionError("cannot clean staging directory")
-
-            monkeypatch.setattr(
-                "journal_utilities.download.downloader.TemporaryDirectory", FailingCleanup
-            )
-
         root = tmp_path / "transcripts"
         root.mkdir()
         text = root / f"{KNOWN_VIDEO_ID}.txt"

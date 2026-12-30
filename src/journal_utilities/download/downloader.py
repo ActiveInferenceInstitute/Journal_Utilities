@@ -10,6 +10,8 @@ import logging
 import re
 import subprocess
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from enum import Enum
@@ -232,6 +234,19 @@ def download_transcript(
     return result
 
 
+@contextmanager
+def _subtitle_staging(parent: Path) -> Iterator[Path]:
+    """Report cleanup failures without changing the outcome of publication."""
+    directory = TemporaryDirectory(dir=parent)
+    try:
+        yield Path(directory.name)
+    finally:
+        try:
+            directory.cleanup()
+        except OSError as exc:
+            logger.warning("Subtitle staging cleanup failed for %s: %s", directory.name, exc)
+
+
 def _download_transcript_ytdlp(
     video_id: str,
     transcript_dir: Path,
@@ -252,10 +267,8 @@ def _download_transcript_ytdlp(
 
     # yt-dlp can return zero without writing subtitles, or leave partial files
     # on failure. Never select a VTT from an earlier attempt or remove it.
-    rollback_error: AtomicRollbackError | None = None
     try:
-        with TemporaryDirectory(dir=transcript_dir) as directory:
-            staging = Path(directory)
+        with _subtitle_staging(transcript_dir) as staging:
             cmd = _ytdlp_base_cmd(cookies_from_browser, cookies_file)
             cmd.extend(
                 [
@@ -294,22 +307,13 @@ def _download_transcript_ytdlp(
                     raise ValueError(f"Refusing to replace a link: {final_path}") from None
                 converted.replace(final_path)
             else:
-                try:
-                    _write_transcript_pair(final_path, converted.read_text(encoding="utf-8"), cues)
-                except AtomicRollbackError as exc:
-                    # Defer the error so staging cleanup cannot mask the recovery path.
-                    rollback_error = exc
+                _write_transcript_pair(final_path, converted.read_text(encoding="utf-8"), cues)
     except subprocess.TimeoutExpired:
         return failed("yt-dlp subtitle download timed out")
     except AtomicRollbackError:
         raise
     except (OSError, ValueError) as exc:
-        if rollback_error is None:
-            return failed(f"Subtitle download or VTT conversion failed: {exc}")
-        logger.warning("Subtitle staging cleanup failed for %s: %s", video_id, exc)
-
-    if rollback_error is not None:
-        raise rollback_error
+        return failed(f"Subtitle download or VTT conversion failed: {exc}")
 
     return DownloadResult(
         video_id=video_id,

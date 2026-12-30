@@ -73,6 +73,8 @@ src/journal_utilities/
       stops without another fallback. The error names the affected file and
       any retained backup. Restore the pair before retrying. Each rename is
       atomic, but a machine crash can still interrupt the pair.
+    - A staging cleanup warning identifies the temporary directory. It leaves
+      the published transcript or the original recovery error intact.
 2. **Audio**:
     - Attempt download with `hls`, `dash`, and `http` protocols.
     - Rotate clients: `web` -> `ios` -> `android`.
