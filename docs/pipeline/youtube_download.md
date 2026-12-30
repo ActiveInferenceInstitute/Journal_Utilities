@@ -69,9 +69,10 @@ src/journal_utilities/
     - When publishing a pair, the writer stages both files, checks both
       destinations and keeps a hard link to each existing file until publication
       succeeds. If a rename fails, it restores the previous files and removes newly
-      published files that had no predecessor. A rollback failure reports
-      the recovery path. Each rename is atomic, but a machine crash can
-      still interrupt the pair.
+      published files that had no predecessor. If rollback fails, the download
+      stops without another fallback. The error names the affected file and
+      any retained backup. Restore the pair before retrying. Each rename is
+      atomic, but a machine crash can still interrupt the pair.
 2. **Audio**:
     - Attempt download with `hls`, `dash`, and `http` protocols.
     - Rotate clients: `web` -> `ios` -> `android`.

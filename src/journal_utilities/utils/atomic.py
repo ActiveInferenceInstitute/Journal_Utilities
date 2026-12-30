@@ -16,6 +16,10 @@ from contextlib import suppress
 from pathlib import Path
 
 
+class AtomicRollbackError(OSError):
+    """An earlier replacement could not be undone. Stop writing until recovery."""
+
+
 def _fsync_dir(directory: Path) -> None:
     """Best-effort directory fsync so the rename itself is durable."""
     try:
@@ -113,7 +117,7 @@ def atomic_write_texts(items: Sequence[tuple[Path, str]], encoding: str = "utf-8
             except OSError as error:
                 recovery_errors.append(f"{path} (backup: {original}): {error}")
         if recovery_errors:
-            raise OSError("Rollback failed for " + ", ".join(recovery_errors)) from exc
+            raise AtomicRollbackError("Rollback failed for " + ", ".join(recovery_errors)) from exc
         raise
     finally:
         for _, tmp_path in staged:

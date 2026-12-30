@@ -16,7 +16,11 @@ from enum import Enum
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from journal_utilities.utils.atomic import atomic_write_text, atomic_write_texts
+from journal_utilities.utils.atomic import (
+    AtomicRollbackError,
+    atomic_write_text,
+    atomic_write_texts,
+)
 from journal_utilities.utils.subtitles import parse_cue_timing
 
 logger = logging.getLogger(__name__)
@@ -198,9 +202,20 @@ def download_transcript(
     start = time.monotonic()
 
     # Strategy 1: yt-dlp subtitles
-    res = _download_transcript_ytdlp(
-        video_id, transcript_dir, languages, cookies_from_browser, cookies_file
-    )
+    try:
+        res = _download_transcript_ytdlp(
+            video_id, transcript_dir, languages, cookies_from_browser, cookies_file
+        )
+    except AtomicRollbackError as exc:
+        # Another writer could hide the mixed pair and its recovery path.
+        logger.error("Transcript recovery required for %s: %s", video_id, exc)
+        return DownloadResult(
+            video_id=video_id,
+            asset_type="transcript",
+            status=DownloadStatus.FAILED,
+            error=str(exc),
+            duration_seconds=time.monotonic() - start,
+        )
     if res.status == DownloadStatus.SUCCESS:
         res.duration_seconds = time.monotonic() - start
         if res.path:
@@ -281,6 +296,8 @@ def _download_transcript_ytdlp(
                 _write_transcript_pair(final_path, converted.read_text(encoding="utf-8"), cues)
     except subprocess.TimeoutExpired:
         return failed("yt-dlp subtitle download timed out")
+    except AtomicRollbackError:
+        raise
     except (OSError, ValueError) as exc:
         return failed(f"Subtitle download or VTT conversion failed: {exc}")
 

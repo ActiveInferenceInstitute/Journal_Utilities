@@ -635,6 +635,48 @@ class TestTranscriptDownloadOffline:
             assert structured.read_bytes() == previous
         assert set(root.iterdir()) == {destination, structured}
 
+    def test_incomplete_rollback_reports_backup_and_stops_fallback(
+        self, tmp_path, monkeypatch, caplog
+    ):
+        root = tmp_path / "transcripts"
+        root.mkdir()
+        text = root / f"{KNOWN_VIDEO_ID}.txt"
+        structured = text.with_suffix(".json")
+        text.write_bytes(b"old\r\n")
+        previous = b'[{"text":"old","start":0,"duration":1}]\n'
+        structured.write_bytes(previous)
+        real_replace = os.replace
+
+        def replace(src, dst):
+            if Path(dst) == text:
+                raise PermissionError("cannot publish transcript")
+            if Path(dst) == structured and Path(src).suffix == ".bak":
+                raise PermissionError("cannot restore sidecar")
+            real_replace(src, dst)
+
+        def download(cmd, **kwargs):
+            staging = Path(cmd[cmd.index("-o") + 1]).parent
+            (staging / f"{KNOWN_VIDEO_ID}.en.vtt").write_text(
+                "WEBVTT\n\n00:00.000 --> 00:01.000\nnew\n", encoding="utf-8"
+            )
+            return subprocess.CompletedProcess(cmd, 0, stderr="")
+
+        monkeypatch.setattr(os, "replace", replace)
+        monkeypatch.setattr(subprocess, "run", download)
+        monkeypatch.setattr(
+            "journal_utilities.download.downloader._download_transcript_api",
+            lambda *a: pytest.fail("must not overwrite a partially restored transcript"),
+        )
+        result = download_transcript(KNOWN_VIDEO_ID, tmp_path, skip_existing=False)
+        assert result.status == DownloadStatus.FAILED
+        (backup,) = root.glob("*.bak")
+        assert backup.read_bytes() == previous
+        assert "cannot restore sidecar" in result.error
+        assert str(backup) in result.error and str(backup) in caplog.text
+        assert text.read_bytes() == b"old\r\n"
+        assert json.loads(structured.read_text())[0]["text"] == "new"
+        assert set(root.iterdir()) == {text, structured, backup}
+
     @pytest.mark.parametrize("failure", ["directory", "second_replace", "no_previous_json"])
     def test_api_publication_failure_preserves_both_destinations(
         self, tmp_path, monkeypatch, failure
