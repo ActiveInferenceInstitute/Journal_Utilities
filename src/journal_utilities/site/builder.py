@@ -43,8 +43,11 @@ def parse_srt(text: str) -> list[dict[str, Any]]:
                 parts = timing.split("-->")
 
                 def to_sec(s: str) -> float:
-                    s = s.strip().replace(",", ".")
-                    p = s.split(":")
+                    # Cue settings such as "align:start" can contain colons too.
+                    fields = s.split(maxsplit=1)
+                    if not fields:
+                        return 0.0
+                    p = fields[0].replace(",", ".").split(":")
                     if len(p) == 3:
                         return float(p[0]) * 3600 + float(p[1]) * 60 + float(p[2])
                     elif len(p) == 2:

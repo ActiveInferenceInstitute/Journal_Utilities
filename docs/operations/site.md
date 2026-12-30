@@ -11,6 +11,10 @@ Static website generation for the [ActiveInferenceJournal](https://github.com/Ac
 |`sitemap.py`|`sitemap.xml` urlset (root + one `<url>` per item; `lastmod` = max `parts[].upload_date`, omitted when unknown — never fabricated; no `changefreq`/`priority`) and `robots.txt` referencing the sitemap.|
 |`static/`|Hand-written SPA frontend (HTML/CSS/JS), copied verbatim into the bundle.|
 
+When building translation cues, the site reads the timestamps and ignores
+trailing layout settings such as `align:start position:0%`. The player uses
+the resulting start and end times to highlight the current cue.
+
 ## URL contract
 
 - The canonical item key is the item's `INDEX.json items[].path` **below its

@@ -28,6 +28,21 @@ def test_parse_srt() -> None:
     assert cues[1]["end"] == 8.2
 
 
+@pytest.mark.parametrize(
+    ("timing", "start", "end"),
+    [
+        ("00:00:01,000 --> 00:00:03,000 align:start position:0%", 1.0, 3.0),
+        ("00:03.500 --> 00:05.250\tline:90%", 3.5, 5.25),
+    ],
+)
+def test_parse_srt_ignores_cue_settings(timing: str, start: float, end: float) -> None:
+    cues = parse_srt(f"1\n{timing}\nFirst cue\n\n2\n00:00:06,000 --> 00:00:07,000\nNext cue\n")
+    assert cues == [
+        {"start": start, "end": end, "text": "First cue"},
+        {"start": 6.0, "end": 7.0, "text": "Next cue"},
+    ]
+
+
 def test_build_item_payload_and_site(tmp_path: Path) -> None:
     journal_dir = tmp_path / "journal"
     item_dir = journal_dir / "data/video/activeinferenceinstitute/Livestream/LiveStream_001"
