@@ -10,6 +10,7 @@ import json
 import os
 import subprocess
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import pytest
@@ -635,9 +636,21 @@ class TestTranscriptDownloadOffline:
             assert structured.read_bytes() == previous
         assert set(root.iterdir()) == {destination, structured}
 
+    @pytest.mark.parametrize("cleanup_fails", [False, True])
     def test_incomplete_rollback_reports_backup_and_stops_fallback(
-        self, tmp_path, monkeypatch, caplog
+        self, tmp_path, monkeypatch, caplog, cleanup_fails
     ):
+        if cleanup_fails:
+
+            class FailingCleanup(TemporaryDirectory):
+                def cleanup(self):
+                    super().cleanup()
+                    raise PermissionError("cannot clean staging directory")
+
+            monkeypatch.setattr(
+                "journal_utilities.download.downloader.TemporaryDirectory", FailingCleanup
+            )
+
         root = tmp_path / "transcripts"
         root.mkdir()
         text = root / f"{KNOWN_VIDEO_ID}.txt"
@@ -671,6 +684,8 @@ class TestTranscriptDownloadOffline:
         assert result.status == DownloadStatus.FAILED
         (backup,) = root.glob("*.bak")
         assert backup.read_bytes() == previous
+        if cleanup_fails:
+            assert "cannot clean staging directory" in caplog.text
         assert "cannot restore sidecar" in result.error
         assert str(backup) in result.error and str(backup) in caplog.text
         assert text.read_bytes() == b"old\r\n"
