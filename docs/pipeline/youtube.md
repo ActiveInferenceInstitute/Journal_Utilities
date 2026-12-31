@@ -39,6 +39,41 @@ pre-update snapshots outside tracked files.
 | `src/journal_utilities/ingest/` | Weekly channel enumeration / scaffold / reconciliation (M3) — read-only. The weekly workflow is **secret-free** (`yt-dlp` flat pass + delta full extractions; no key, no quota); the Data API path (~32 units/run) remains the manual alternative. |
 | `scripts/upload_captions.py` | Reviewed English captions from WhisperX word timings. See [Caption preparation and uploads](youtube-captions.md). |
 
+### Batch verification
+
+`scripts/live_batch.sh` runs live updates by default. Set `DRY_RUN=1` for
+an offline queue check. The runner receives `--settle` from `SETTLE`
+(default 18 seconds, 0 disables the delay). Direct calls to
+`sync_youtube_metadata.py` default to zero delay. The wait occurs only
+between a successful update and its verification read. An already
+matching live snippet passes verification without a write or delay.
+
+A live result counts as successful only when the runner exits zero and
+reports verification for the requested ID. An inconclusive readback or
+a failed runner makes the batch exit nonzero. The progress JSON counts
+only this run, even when the log contains older runs. Dry runs have their
+own `dry_run` count and no verified successes.
+
+`MAX_VIDEOS` limits the number of queued IDs selected before the first
+runner starts. Use a positive decimal integer with up to 18 digits.
+An invalid limit stops the batch before any attempt.
+
+`QUOTA_BUDGET` limits the whole batch. Each invocation receives at most
+53 units from the remaining budget via `--quota-budget`. That covers one
+channel check, one snippet read, a 50-unit update and one verification
+read. The driver reserves the full allocation even if the runner stops
+early or finds no change. With fewer than two units left it stops before
+launching another process. If the remaining allocation covers the reads
+but cannot cover both update and verification, the sync refuses the write.
+
+Custom runners must honor `--quota-budget`, `--settle` and `--video-id`.
+The sync CLI exits 3 for a local or provider quota limit and 4 for an
+authorization failure. Either status stops the batch and sets
+`fatal_stop` in progress JSON. A queued item blocked before launch does
+not increment `attempted` or `failed`. An ordinary per-video failure
+exits 1 and the driver continues. The client keeps provider messages
+and request URLs out of these diagnostics.
+
 ## Chapter generation and validation
 
 `chapter_generator.py` generates timestamped chapters with Ollama or
@@ -46,7 +81,10 @@ OpenRouter from time windows across the full transcript. The gate checks the
 chapter count, initial timestamp, gaps, duration coverage and title quality.
 The speaker-name rule flags name-shaped titles beginning with a known given
 name. Titles like “Mean Field Approximation” pass this rule. Titles like
-“Karl Friston” fail it.
+“Karl Friston” fail it. An OpenRouter reply with no choices, an invalid first
+choice or no usable message text uses one generation attempt. Exhausting
+the retry limit raises `ChapterError` without accepting an unvalidated
+chapter list.
 
 Creator and YouTube auto chapters live in `data/input/video_chapters.json`.
 Generated entries go in `data/input/video_chapters_llm.json` with

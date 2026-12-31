@@ -10,10 +10,20 @@ import logging
 import re
 import subprocess
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from enum import Enum
 from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from journal_utilities.utils.atomic import (
+    AtomicRollbackError,
+    atomic_write_text,
+    atomic_write_texts,
+)
+from journal_utilities.utils.subtitles import parse_cue_timing
 
 logger = logging.getLogger(__name__)
 
@@ -194,9 +204,20 @@ def download_transcript(
     start = time.monotonic()
 
     # Strategy 1: yt-dlp subtitles
-    res = _download_transcript_ytdlp(
-        video_id, transcript_dir, languages, cookies_from_browser, cookies_file
-    )
+    try:
+        res = _download_transcript_ytdlp(
+            video_id, transcript_dir, languages, cookies_from_browser, cookies_file
+        )
+    except AtomicRollbackError as exc:
+        # Another writer could hide the mixed pair and its recovery path.
+        logger.error("Transcript recovery required for %s: %s", video_id, exc)
+        return DownloadResult(
+            video_id=video_id,
+            asset_type="transcript",
+            status=DownloadStatus.FAILED,
+            error=str(exc),
+            duration_seconds=time.monotonic() - start,
+        )
     if res.status == DownloadStatus.SUCCESS:
         res.duration_seconds = time.monotonic() - start
         if res.path:
@@ -213,6 +234,19 @@ def download_transcript(
     return result
 
 
+@contextmanager
+def _subtitle_staging(parent: Path) -> Iterator[Path]:
+    """Report cleanup failures without changing the outcome of publication."""
+    directory = TemporaryDirectory(dir=parent)
+    try:
+        yield Path(directory.name)
+    finally:
+        try:
+            directory.cleanup()
+        except OSError as exc:
+            logger.warning("Subtitle staging cleanup failed for %s: %s", directory.name, exc)
+
+
 def _download_transcript_ytdlp(
     video_id: str,
     transcript_dir: Path,
@@ -226,73 +260,75 @@ def _download_transcript_ytdlp(
 
     url = f"https://www.youtube.com/watch?v={video_id}"
 
-    # yt-dlp's --sub-lang expects comma-separated
-    lang_str = ",".join(languages)
+    def failed(reason: str) -> DownloadResult:
+        return DownloadResult(
+            video_id=video_id, asset_type="transcript", status=DownloadStatus.FAILED, error=reason
+        )
 
-    # We use --skip-download because we only want subs
-    # --write-sub: write subtitle file
-    # --write-auto-sub: write automatically generated subtitle file (YouTube)
-    cmd = _ytdlp_base_cmd(cookies_from_browser, cookies_file)
-    cmd.extend(
-        [
-            "--write-sub",
-            "--write-auto-sub",
-            "--sub-lang",
-            lang_str,
-            "--sub-format",
-            "vtt",  # prefer vtt
-            "--skip-download",
-            "-o",
-            str(transcript_dir / "%(id)s.%(ext)s"),
-            url,
-        ]
+    # yt-dlp can return zero without writing subtitles, or leave partial files
+    # on failure. Never select a VTT from an earlier attempt or remove it.
+    try:
+        with _subtitle_staging(transcript_dir) as staging:
+            cmd = _ytdlp_base_cmd(cookies_from_browser, cookies_file)
+            cmd.extend(
+                [
+                    "--write-sub",
+                    "--write-auto-sub",
+                    "--sub-lang",
+                    ",".join(languages),
+                    "--sub-format",
+                    "vtt",
+                    "--skip-download",
+                    "-o",
+                    str(staging / "%(id)s.%(ext)s"),
+                    url,
+                ]
+            )
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+            stderr = (proc.stderr or "")[:300]
+            if proc.returncode:
+                return failed(f"yt-dlp exited {proc.returncode}: {stderr}")
+            found = sorted(staging.glob(f"{video_id}.*.vtt"))
+            if not found:
+                return failed(f"No subtitle files produced. stderr: {stderr}")
+
+            # Keep final path components intact for the writer's link checks.
+            final_path = transcript_dir.resolve() / f"{video_id}.txt"
+            converted = staging / final_path.name
+            cues = _convert_vtt_to_text(_pick_transcript_vtt(found), converted)
+            if not cues:
+                return failed("VTT conversion produced no transcript text")
+            # A previous API download may have supplied the JSON read by
+            # chapter generation. Refresh both outputs from the same cues.
+            try:
+                final_path.with_suffix(".json").lstat()
+            except FileNotFoundError:
+                if final_path.is_symlink():
+                    raise ValueError(f"Refusing to replace a link: {final_path}") from None
+                converted.replace(final_path)
+            else:
+                _write_transcript_pair(final_path, converted.read_text(encoding="utf-8"), cues)
+    except subprocess.TimeoutExpired:
+        return failed("yt-dlp subtitle download timed out")
+    except AtomicRollbackError:
+        raise
+    except (OSError, ValueError) as exc:
+        return failed(f"Subtitle download or VTT conversion failed: {exc}")
+
+    return DownloadResult(
+        video_id=video_id,
+        asset_type="transcript",
+        status=DownloadStatus.SUCCESS,
+        path=str(final_path),
     )
 
-    logger.debug("yt-dlp transcript cmd: %s", " ".join(cmd))
 
-    try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
-    except subprocess.TimeoutExpired:
-        return DownloadResult(
-            video_id=video_id,
-            asset_type="transcript",
-            status=DownloadStatus.FAILED,
-            error="yt-dlp subtitle download timed out",
-        )
-
-    # yt-dlp doesn't exit with error if no subs found, so we check for file
-    # Pattern: video_id.lang.vtt
-    found = sorted(transcript_dir.glob(f"{video_id}.*.vtt"))
-    if not found:
-        return DownloadResult(
-            video_id=video_id,
-            asset_type="transcript",
-            status=DownloadStatus.FAILED,
-            error=f"No subtitle files produced. stderr: {proc.stderr[:300]}",
-        )
-
-    # Convert the strongest match to text. Prefer a manual subtitle over an
-    # auto-generated one so the pick is deterministic (glob order is
-    # filesystem-dependent).
-    best_file = _pick_transcript_vtt(found)
-
-    try:
-        final_path = _safe_output_path(transcript_dir, f"{video_id}.txt")
-        # _convert_vtt_to_text writes the converted text to final_path itself.
-        _convert_vtt_to_text(best_file, final_path)
-        return DownloadResult(
-            video_id=video_id,
-            asset_type="transcript",
-            status=DownloadStatus.SUCCESS,
-            path=str(final_path),
-        )
-    except Exception as e:
-        return DownloadResult(
-            video_id=video_id,
-            asset_type="transcript",
-            status=DownloadStatus.FAILED,
-            error=f"VTT conversion failed: {e}",
-        )
+def _write_transcript_pair(
+    txt_path: Path, text: str, structured: list[dict[str, str | float]]
+) -> None:
+    """Publish matching chapter input and text with rollback on a failed rename."""
+    data = json.dumps(structured, indent=2, ensure_ascii=False, allow_nan=False)
+    atomic_write_texts([(txt_path.with_suffix(".json"), data), (txt_path, text)])
 
 
 def _download_transcript_api(
@@ -358,18 +394,13 @@ def _download_transcript_api(
                 )
 
         text = "\n".join(lines)
+        if not text.strip():
+            raise ValueError("Transcript API returned no text")
 
-        from journal_utilities.utils.atomic import atomic_write_text
-
-        txt_path = _safe_output_path(transcript_dir, f"{video_id}.txt")
-        atomic_write_text(txt_path, text)
-
-        # Also save structured JSON
-        json_path = _safe_output_path(transcript_dir, f"{video_id}.json")
-        atomic_write_text(
-            json_path,
-            json.dumps(structured, indent=2, ensure_ascii=False),
-        )
+        # Keep the validated ID's final path components intact so the paired
+        # writer can reject links and non-files before replacing either one.
+        txt_path = transcript_dir.resolve() / f"{video_id}.txt"
+        _write_transcript_pair(txt_path, text, structured)
 
         size = _get_file_size(txt_path)
         res = DownloadResult(
@@ -404,44 +435,64 @@ def _pick_transcript_vtt(files: list[Path]) -> Path:
     return sorted(pool, key=lambda p: p.name)[0]
 
 
-def _convert_vtt_to_text(vtt_path: Path, txt_path: Path) -> None:
-    """Convert a VTT subtitle file to plain text, preserving cue text.
+def _convert_vtt_to_text(vtt_path: Path, txt_path: Path) -> list[dict[str, str | float]]:
+    """Stage plain text and return its timed cues in transcript API format.
 
     Rolling YouTube captions repeat the previous cue's final line in the next
-    cue. Only *adjacent* duplicates are collapsed; legitimate repeated speech
-    later in the file (including numeric-only dialogue) is preserved.
+    cue. Collapse only the shared boundary line of overlapping or contiguous
+    cues. Preserve repetitions inside a cue and after a gap.
     """
-    normalized = vtt_path.read_text(encoding="utf-8").replace("\r\n", "\n").replace("\r", "\n")
+    normalized = vtt_path.read_text(encoding="utf-8-sig")
+    header = normalized.partition("\n")[0]
+    if not re.fullmatch(r"WEBVTT(?:[ \t].*)?", header) or "-->" in header:
+        raise ValueError("VTT conversion produced no transcript text: invalid WEBVTT header")
+
     lines: list[str] = []
-
-    for block in re.split(r"\n\s*\n", normalized.strip()):
-        block_lines = block.split("\n")
-        if not block_lines:
-            continue
-        if any(
-            line.strip().startswith(("WEBVTT", "Kind:", "Language:", "NOTE"))
-            for line in block_lines[:1]
-        ):
+    cues: list[dict[str, str | float]] = []
+    previous: tuple[float, float, str] | None = None
+    blocks = re.split(r"\n\s*\n", normalized.strip())
+    for block in blocks[1:]:  # Skip the header and its metadata.
+        block_lines = block.splitlines()
+        if not block_lines or re.match(r"^(?:NOTE|STYLE|REGION)(?:\s|$)", block_lines[0]):
             continue
 
-        timing_index = next((i for i, ln in enumerate(block_lines) if "-->" in ln), None)
-        if timing_index is None:
-            body = block_lines
-        else:
-            body = block_lines[timing_index + 1 :]
+        # A timestamp line may be preceded by a single cue identifier.
+        timing_index = 0 if "-->" in block_lines[0] else 1
+        if len(block_lines) < timing_index + 2:
+            continue
+        timing = parse_cue_timing(block_lines[timing_index], webvtt=True)
+        body = block_lines[timing_index + 1 :]
+        if not timing or any("-->" in line for line in body):
+            continue
 
+        start, end = timing
+        current: list[str] = []
         for raw_line in body:
-            line = raw_line.strip()
-            if not line or line.startswith(("WEBVTT", "Kind:", "Language:", "NOTE")):
-                continue
             # Remove HTML-like tags (e.g. <c>, </c>, <00:00:01.234>)
-            clean = re.sub(r"<[^>]+>", "", line).strip()
-            if clean and (not lines or lines[-1] != clean):
-                lines.append(clean)
-
-    from journal_utilities.utils.atomic import atomic_write_text
+            clean = re.sub(r"<[^>]+>", "", raw_line).strip()
+            if clean:
+                current.append(clean)
+        if not current:
+            continue
+        last_line = current[-1]
+        if previous is not None:
+            last_start, last_end, boundary = previous
+            if last_start <= start <= last_end and current[0] == boundary:
+                current.pop(0)
+        # Even a cue containing only a rolling line can extend its display.
+        previous = (start, end, last_line)
+        if current:
+            lines.extend(current)
+            cues.append(
+                {
+                    "text": "\n".join(current),
+                    "start": start,
+                    "duration": round(end - start, 3),
+                }
+            )
 
     atomic_write_text(txt_path, "\n".join(lines))
+    return cues
 
 
 # ---------------------------------------------------------------------------
@@ -845,8 +896,6 @@ def save_download_manifest(
     transcript/video state from an earlier run, so existing entries are merged
     by ``video_id`` and ``asset_type`` unless ``merge=False``.
     """
-    from journal_utilities.utils.atomic import atomic_write_text
-
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
 

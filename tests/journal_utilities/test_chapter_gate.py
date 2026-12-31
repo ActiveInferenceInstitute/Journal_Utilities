@@ -3,6 +3,7 @@ windowing, provenance, and the retry contract."""
 
 import json
 from datetime import UTC, datetime
+from io import BytesIO
 
 import pytest
 
@@ -412,6 +413,48 @@ class TestGenerationGate:
             {"start": float(t), "end": float(t + 15), "text": f"words {t}"}
             for t in range(0, int(total_seconds), 15)
         ]
+
+    @pytest.mark.parametrize(
+        "invalid",
+        [
+            {},
+            None,
+            {"choices": [None]},
+            {"choices": {"message": {}}},
+            {"choices": [{"message": "invalid"}]},
+            {"choices": [{"message": {"content": ["not text"]}}]},
+        ],
+    )
+    def test_openrouter_retries_missing_or_invalid_choices(self, monkeypatch, invalid):
+        good = "\n".join(
+            f"{stamp} {title}"
+            for stamp, title in zip(["00:00", "10:00", "55:00"], TITLES[:3], strict=True)
+        )
+        replies = iter([invalid, {"choices": []}, {"choices": [{"message": {"content": good}}]}])
+
+        def urlopen(request, *, timeout):
+            return BytesIO(json.dumps(next(replies)).encode())
+
+        monkeypatch.setattr("urllib.request.urlopen", urlopen)
+        gen = ChapterGenerator(
+            backend="openrouter", api_key="test", base_url="https://test.invalid"
+        )
+        chapters = gen.generate_chapters(
+            title="Test Session",
+            transcript_segments=self._segments(3600.0),
+            total_duration_seconds=3600.0,
+        )
+        assert [chapter.title for chapter in chapters] == TITLES[:3]
+
+    def test_openrouter_empty_choices_still_fail_the_gate(self, monkeypatch):
+        monkeypatch.setattr("urllib.request.urlopen", lambda *a, **kw: BytesIO(b'{"choices": []}'))
+        gen = ChapterGenerator(
+            backend="openrouter", api_key="test", base_url="https://test.invalid"
+        )
+        with pytest.raises(ChapterError, match="failed the gate after 2 attempts"):
+            gen.generate_chapters(
+                title="Test Session", transcript_segments=self._segments(60.0), max_attempts=2
+            )
 
     def test_passing_output_returned_after_earlier_failures(self):
         # Attempt 1: last chapter short of 80% (gate fails).

@@ -1,20 +1,26 @@
 """
 Tests for per-video download engine (downloader.py).
 
-All tests use real methods — no mocks. Network tests use a known
+Offline tests stub external I/O and use real files. Network tests use a known
 short Active Inference video to validate real transcript and audio downloads.
 Focus: transcripts and audio (per user requirement).
 """
 
 import json
+import os
+import subprocess
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
+
+import pytest
 
 from journal_utilities.download.downloader import (
     DownloadResult,
     DownloadStatus,
     VideoDownloadSummary,
     _convert_vtt_to_text,
+    _download_transcript_ytdlp,
     download_all,
     download_audio,
     download_transcript,
@@ -427,32 +433,321 @@ class TestRealTranscriptDownload:
             result2 = download_transcript(KNOWN_VIDEO_ID, tmp_path, skip_existing=True)
             assert result2.status == DownloadStatus.SKIPPED
 
-    def test_download_transcript_ytdlp_success_branch(self, tmp_path: Path):
-        """The yt-dlp subtitle path converts a real VTT to .txt.
 
-        Regression for the one-arg `_convert_vtt_to_text(best_file)` TypeError
-        (M1) that made this primary branch always fail and silently fall back
-        to the transcript API.
-        """
-        video_id = KNOWN_VIDEO_ID
-        transcript_dir = tmp_path / "transcripts"
-        transcript_dir.mkdir()
-        (transcript_dir / f"{video_id}.en.vtt").write_text(
-            "WEBVTT\n\n00:00:00.000 --> 00:00:02.000\n<v Speaker 0>Hello world</v>\n\n"
-            "00:00:02.000 --> 00:00:04.000\nTesting subtitles\n",
-            encoding="utf-8",
+class TestTranscriptDownloadOffline:
+    """Exercise the real conversion path with only the external process replaced."""
+
+    @pytest.fixture(params=[False, True], ids=["clean", "cleanup-error"])
+    def cleanup_fails(self, monkeypatch, request):
+        class FailingCleanup(TemporaryDirectory):
+            def cleanup(self):
+                super().cleanup()
+                raise PermissionError("cannot clean staging directory")
+
+        if request.param:
+            monkeypatch.setattr(
+                "journal_utilities.download.downloader.TemporaryDirectory", FailingCleanup
+            )
+        return request.param
+
+    def test_download_transcript_ytdlp_success_branch(
+        self, tmp_path, monkeypatch, caplog, cleanup_fails
+    ):
+        vid = KNOWN_VIDEO_ID
+        root = tmp_path / "transcripts"
+        root.mkdir()
+        stale = root / f"{vid}.en.vtt"
+        stale.write_text("old subtitle")
+        destination = root / f"{vid}.txt"
+        destination.write_text("previous transcript")
+
+        def download(cmd, **kwargs):
+            staging = Path(cmd[cmd.index("-o") + 1]).parent
+            (staging / f"{vid}.en.vtt").write_text(
+                "WEBVTT\n\n00:00:00.000 --> 00:00:02.000\n<v Speaker 0>Hello world</v>\n\n"
+                "00:00:02.000 --> 00:00:04.000\nTesting subtitles\n",
+                encoding="utf-8",
+            )
+            return subprocess.CompletedProcess(cmd, 0, stderr="")
+
+        monkeypatch.setattr(subprocess, "run", download)
+        monkeypatch.setattr(
+            "journal_utilities.download.downloader._download_transcript_api",
+            lambda *a: pytest.fail("unexpected API fallback"),
         )
-        with patch("journal_utilities.download.downloader.subprocess.run") as mock_run:
-            mock_run.return_value.returncode = 0
-            mock_run.return_value.stderr = ""
-            result = download_transcript(video_id, tmp_path, skip_existing=False)
-
+        result = download_transcript(vid, tmp_path, skip_existing=False)
         assert result.status == DownloadStatus.SUCCESS, result.error
-        assert result.path == str(transcript_dir / f"{video_id}.txt")
-        assert result.path is not None
-        txt = Path(result.path).read_text(encoding="utf-8")
-        assert "Hello world" in txt
-        assert "Testing subtitles" in txt
+        assert result.path == str(destination.resolve())
+        assert destination.read_text() == "Hello world\nTesting subtitles"
+        assert stale.read_text() == "old subtitle"
+        assert ("cannot clean staging directory" in caplog.text) is cleanup_fails
+        assert set(root.iterdir()) == {destination, stale}
+
+    def test_vtt_refresh_replaces_existing_api_pair_with_the_same_cues(
+        self, tmp_path, monkeypatch, caplog, cleanup_fails
+    ):
+        vid = KNOWN_VIDEO_ID
+        root = tmp_path / "transcripts"
+        root.mkdir()
+        text = root / f"{vid}.txt"
+        text.write_text("old transcript")
+        structured = text.with_suffix(".json")
+        structured.write_text('[{"text": "old transcript", "start": 0, "duration": 5}]')
+
+        def download(cmd, **kwargs):
+            staging = Path(cmd[cmd.index("-o") + 1]).parent
+            (staging / f"{vid}.en.vtt").write_text(
+                "\ufeffWEBVTT\nKind: captions\nLanguage: en\n\n"
+                "NOTE ignored\n00:00.000 --> 00:01.000\ncomment\n\n"
+                "untimed text\n\n"
+                "cue-1\n00:01.125 --> 00:03.250 align:start position:0%\n"
+                "<v Speaker>Hello</v>\n<c>world</c>\n\n"
+                "invalid --> timing\nmalformed\n\n"
+                "00:00:03.250 --> 00:00:04.250\nworld\n1984\n\n"
+                "00:00:04.250 --> 00:00:05.250\n1984\n\n"
+                "00:00:05.000 --> 00:00:06.000\n1984\nYes.\nYes.\n\n"
+                "00:10:00.000 --> 00:10:01.000\nYes.\n",
+                encoding="utf-8",
+            )
+            return subprocess.CompletedProcess(cmd, 0, stderr="")
+
+        monkeypatch.setattr(subprocess, "run", download)
+        monkeypatch.setattr(
+            "journal_utilities.download.downloader._download_transcript_api",
+            lambda *a: pytest.fail("unexpected API fallback"),
+        )
+        result = download_transcript(vid, tmp_path, skip_existing=False)
+        assert result.status == DownloadStatus.SUCCESS, result.error
+        assert result.path == str(text.resolve())
+        cues = json.loads(structured.read_text())
+        assert ("cannot clean staging directory" in caplog.text) is cleanup_fails
+        assert cues == [
+            {"text": "Hello\nworld", "start": 1.125, "duration": 2.125},
+            {"text": "1984", "start": 3.25, "duration": 1.0},
+            {"text": "Yes.\nYes.", "start": 5.0, "duration": 1.0},
+            {"text": "Yes.", "start": 600.0, "duration": 1.0},
+        ]
+        assert text.read_text() == "\n".join(cue["text"] for cue in cues)
+        assert text.read_text() == "Hello\nworld\n1984\nYes.\nYes.\nYes."
+        assert set(root.iterdir()) == {text, structured}
+
+    @pytest.mark.parametrize("failure", ["blocked_json", "second_replace"])
+    def test_vtt_publication_failure_preserves_both_destinations(
+        self, tmp_path, monkeypatch, failure
+    ):
+        vid = KNOWN_VIDEO_ID
+        text = tmp_path / f"{vid}.txt"
+        text.write_bytes(b"previous\r\n")
+        structured = text.with_suffix(".json")
+        previous = b'[{"text": "previous", "start": 0, "duration": 1}]\n'
+        if failure == "blocked_json":
+            structured.mkdir()
+        else:
+            structured.write_bytes(previous)
+
+        def download(cmd, **kwargs):
+            staging = Path(cmd[cmd.index("-o") + 1]).parent
+            (staging / f"{vid}.en.vtt").write_text("WEBVTT\n\n00:00.000 --> 00:01.000\nfresh\n")
+            return subprocess.CompletedProcess(cmd, 0, stderr="")
+
+        real_replace = os.replace
+
+        def replace(src, dst):
+            if Path(dst) == text:
+                assert json.loads(structured.read_bytes())[0]["text"] == "fresh"
+                raise PermissionError("cannot replace text")
+            real_replace(src, dst)
+
+        monkeypatch.setattr(subprocess, "run", download)
+        monkeypatch.setattr(os, "replace", replace)
+        result = _download_transcript_ytdlp(vid, tmp_path, ["en"])
+        assert result.status == DownloadStatus.FAILED
+        if failure == "blocked_json":
+            assert "non-regular file" in result.error
+            assert structured.is_dir()
+        else:
+            assert "cannot replace text" in result.error
+            assert structured.read_bytes() == previous
+        assert text.read_bytes() == b"previous\r\n"
+        assert set(tmp_path.iterdir()) == {text, structured}
+
+    @pytest.mark.parametrize(
+        "status,fixture,error",
+        [
+            (1, None, "exited 1"),
+            (1, "partial subtitle", "exited 1"),
+            (0, None, "No subtitle files"),
+            (0, "WEBVTT\n\n", "no transcript text"),
+            (0, "<html>temporary error</html>", "no transcript text"),
+            (0, "WEBVTT\n\nplain response\n", "no transcript text"),
+            (0, "WEBVTT\n\nbad --> timing\nerror\n", "no transcript text"),
+            (0, "WEBVTT\n\n00:00.000 --> 00:00:NaN\nerror\n", "no transcript text"),
+            (0, "WEBVTT\n\n00:10.000 --> 00:05.000\nerror\n", "no transcript text"),
+            (0, "WEBVTT\n\n00:00.000 --> 00:60.000\nerror\n", "no transcript text"),
+            (0, "WEBVTT\n\n00:00.000-->00:01.000\nerror\n", "no transcript text"),
+            (0, "WEBVTT\n\n00:00.000 junk --> 00:01.000\nerror\n", "no transcript text"),
+            (0, "WEBVTT\n\n00:00.000 --> 00:01.000 junk\nerror\n", "no transcript text"),
+            (0, "WEBVTT\n\n00:00.000 --> 00:01.000\n<c></c>\n", "no transcript text"),
+            (None, "partial subtitle", "timed out"),
+        ],
+    )
+    def test_failed_attempt_preserves_existing_files(
+        self, tmp_path, monkeypatch, status, fixture, error
+    ):
+        vid = KNOWN_VIDEO_ID
+        stale = tmp_path / f"{vid}.en.vtt"
+        stale.write_text("OLD STALE CAPTION")
+        destination = tmp_path / f"{vid}.txt"
+        destination.write_text("original transcript")
+        structured = destination.with_suffix(".json")
+        previous = b'[{"text": "original transcript", "start": 0, "duration": 2}]\n'
+        structured.write_bytes(previous)
+
+        def download(cmd, **kwargs):
+            if fixture is not None:
+                staging = Path(cmd[cmd.index("-o") + 1]).parent
+                (staging / f"{vid}.en.vtt").write_text(fixture)
+            if status is None:
+                raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
+            return subprocess.CompletedProcess(cmd, status, stderr="download failed")
+
+        monkeypatch.setattr(subprocess, "run", download)
+        result = _download_transcript_ytdlp(vid, tmp_path, ["en"])
+        assert result.status == DownloadStatus.FAILED
+        assert error in result.error
+        assert destination.read_text() == "original transcript"
+        assert structured.read_bytes() == previous
+        assert stale.read_text() == "OLD STALE CAPTION"
+        assert set(tmp_path.iterdir()) == {destination, structured, stale}
+
+    @pytest.mark.parametrize("available", [False, True])
+    def test_api_fallback_publishes_only_nonempty_results(self, tmp_path, monkeypatch, available):
+        import sys
+        from types import SimpleNamespace
+
+        vid = KNOWN_VIDEO_ID
+        root = tmp_path / "transcripts"
+        root.mkdir()
+        destination = root / f"{vid}.txt"
+        destination.write_text("original transcript")
+        structured = destination.with_suffix(".json")
+        previous = b'[{"text": "original transcript", "start": 0.0, "duration": 2.0}]'
+        structured.write_bytes(previous)
+        monkeypatch.setattr(
+            subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, stderr="")
+        )
+        snippets = [SimpleNamespace(text="current", start=1.0, duration=2.0)] if available else []
+        api = SimpleNamespace(fetch=lambda *a, **kw: snippets)
+        monkeypatch.setitem(
+            sys.modules,
+            "youtube_transcript_api",
+            SimpleNamespace(YouTubeTranscriptApi=lambda **kw: api),
+        )
+        result = download_transcript(vid, tmp_path, skip_existing=False)
+        if available:
+            assert result.status == DownloadStatus.SUCCESS
+            assert destination.read_text() == "current"
+            assert json.loads(structured.read_text()) == [vars(snippets[0])]
+        else:
+            assert result.status == DownloadStatus.FAILED
+            assert "returned no text" in result.error
+            assert destination.read_text() == "original transcript"
+            assert structured.read_bytes() == previous
+        assert set(root.iterdir()) == {destination, structured}
+
+    def test_incomplete_rollback_reports_backup_and_stops_fallback(
+        self, tmp_path, monkeypatch, caplog, cleanup_fails
+    ):
+        root = tmp_path / "transcripts"
+        root.mkdir()
+        text = root / f"{KNOWN_VIDEO_ID}.txt"
+        structured = text.with_suffix(".json")
+        text.write_bytes(b"old\r\n")
+        previous = b'[{"text":"old","start":0,"duration":1}]\n'
+        structured.write_bytes(previous)
+        real_replace = os.replace
+
+        def replace(src, dst):
+            if Path(dst) == text:
+                raise PermissionError("cannot publish transcript")
+            if Path(dst) == structured and Path(src).suffix == ".bak":
+                raise PermissionError("cannot restore sidecar")
+            real_replace(src, dst)
+
+        def download(cmd, **kwargs):
+            staging = Path(cmd[cmd.index("-o") + 1]).parent
+            (staging / f"{KNOWN_VIDEO_ID}.en.vtt").write_text(
+                "WEBVTT\n\n00:00.000 --> 00:01.000\nnew\n", encoding="utf-8"
+            )
+            return subprocess.CompletedProcess(cmd, 0, stderr="")
+
+        monkeypatch.setattr(os, "replace", replace)
+        monkeypatch.setattr(subprocess, "run", download)
+        monkeypatch.setattr(
+            "journal_utilities.download.downloader._download_transcript_api",
+            lambda *a: pytest.fail("must not overwrite a partially restored transcript"),
+        )
+        result = download_transcript(KNOWN_VIDEO_ID, tmp_path, skip_existing=False)
+        assert result.status == DownloadStatus.FAILED
+        (backup,) = root.glob("*.bak")
+        assert backup.read_bytes() == previous
+        if cleanup_fails:
+            assert "cannot clean staging directory" in caplog.text
+        assert "cannot restore sidecar" in result.error
+        assert str(backup) in result.error and str(backup) in caplog.text
+        assert text.read_bytes() == b"old\r\n"
+        assert json.loads(structured.read_text())[0]["text"] == "new"
+        assert set(root.iterdir()) == {text, structured, backup}
+
+    @pytest.mark.parametrize("failure", ["directory", "second_replace", "no_previous_json"])
+    def test_api_publication_failure_preserves_both_destinations(
+        self, tmp_path, monkeypatch, failure
+    ):
+        import sys
+        from types import SimpleNamespace
+
+        root = tmp_path / "transcripts"
+        root.mkdir()
+        text = root / f"{KNOWN_VIDEO_ID}.txt"
+        structured = text.with_suffix(".json")
+        previous = b'[{"text": "old", "start": 0, "duration": 1}]\n'
+        if failure != "no_previous_json":
+            structured.write_bytes(previous)
+        if failure == "directory":
+            text.mkdir()
+        else:
+            text.write_bytes(b"old\r\n")
+        original = set(root.iterdir())
+        published = []
+        real_replace = os.replace
+
+        def replace(src, dst):
+            if Path(dst) == text:
+                raise PermissionError("cannot replace transcript")
+            real_replace(src, dst)
+            published.append(Path(dst))
+
+        monkeypatch.setattr(os, "replace", replace)
+        monkeypatch.setattr(
+            subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, stderr="")
+        )
+        snippets = [SimpleNamespace(text="new", start=1.0, duration=2.0)]
+        api = SimpleNamespace(fetch=lambda *a, **kw: snippets)
+        monkeypatch.setitem(
+            sys.modules,
+            "youtube_transcript_api",
+            SimpleNamespace(YouTubeTranscriptApi=lambda **kw: api),
+        )
+        result = download_transcript(KNOWN_VIDEO_ID, tmp_path, skip_existing=False)
+        assert result.status == DownloadStatus.FAILED
+        if failure == "directory":
+            assert text.is_dir() and not published
+        else:
+            assert structured in published
+            assert text.read_bytes() == b"old\r\n"
+        if failure != "no_previous_json":
+            assert structured.read_bytes() == previous
+        assert set(root.iterdir()) == original
 
     def test_pick_transcript_vtt_prefers_manual(self, tmp_path: Path):
         """_pick_transcript_vtt deterministically prefers manual over auto subs."""

@@ -56,11 +56,52 @@ QUOTA_COSTS: dict[str, int] = {
 
 
 class QuotaBudgetExceededError(RuntimeError):  # noqa: N818
-    """Raised when spending an operation would exceed the configured budget."""
+    """A local budget or a provider quota prevents further requests."""
 
 
 class YouTubeReadError(RuntimeError):
     """Raised when an API read cannot support a definite result."""
+
+
+class YouTubeAuthorizationError(YouTubeReadError):
+    """The session cannot authorize this batch."""
+
+
+def _raise_if_fatal(exc: Exception) -> None:
+    """Classify batch failures without exposing provider messages, URLs or keys."""
+    status = getattr(getattr(exc, "resp", None), "status", None)
+    # googleapiclient HttpError exposes structured error details separately
+    # from its message. A 403 may be a quota failure or an access refusal.
+    details = getattr(exc, "error_details", None)
+    quota_reasons = (
+        "quotaExceeded",
+        "dailyLimitExceeded",
+        "rateLimitExceeded",
+        "userRateLimitExceeded",
+        "QUOTA_EXCEEDED",
+        "RATE_LIMIT_EXCEEDED",
+    )
+    if status == 429 or (
+        status == 403
+        and isinstance(details, list)
+        and any(isinstance(d, dict) and d.get("reason") in quota_reasons for d in details)
+    ):
+        raise QuotaBudgetExceededError(f"YouTube quota exceeded (HTTP {status})") from None
+    if (
+        status in (401, 403)
+        or isinstance(exc, YouTubeAuthorizationError)
+        or getattr(exc, "error", None) == "invalid_grant"
+    ):
+        raise YouTubeAuthorizationError(f"YouTube access denied ({_error_kind(exc)})") from None
+    if status is None:
+        # The Google SDK is optional. A revoked OAuth grant can fail locally
+        # during refresh before a Data API response exists.
+        try:
+            from google.auth.exceptions import DefaultCredentialsError, OAuthError, RefreshError
+        except ImportError:
+            return
+        if isinstance(exc, (DefaultCredentialsError, OAuthError, RefreshError)):
+            raise YouTubeAuthorizationError("YouTube credential authorization failed") from None
 
 
 @dataclass(frozen=True)
@@ -142,7 +183,12 @@ class QuotaLedger:
 
 
 class YouTubeClient:
-    """Thin Data API wrapper. ``service`` is injectable for fake-driven tests."""
+    """Thin Data API wrapper with an injectable service.
+
+    Metadata sync enables ``raise_on_fatal`` to stop the queue on provider
+    quota and authorization failures. Other clients retain normal read and
+    update failure results.
+    """
 
     SCOPE = "https://www.googleapis.com/auth/youtube.force-ssl"
 
@@ -153,11 +199,13 @@ class YouTubeClient:
         client_secrets_path: str | None = None,
         token_path: str | None = None,
         service: Any | None = None,  # noqa: ANN401
+        raise_on_fatal: bool = False,
     ) -> None:
         self._api_key = api_key
         self._client_secrets_path = client_secrets_path
         self._token_path = token_path
         self._service = service
+        self._raise_on_fatal = raise_on_fatal
 
     # ------------------------------------------------------------------ setup
 
@@ -211,7 +259,7 @@ class YouTubeClient:
                 )
                 creds = flow.run_local_server(port=0)
             else:
-                raise RuntimeError(
+                raise YouTubeAuthorizationError(
                     "YouTube writes need OAuth: set YOUTUBE_CLIENT_SECRETS (and "
                     "YOUTUBE_TOKEN_PATH to cache the token); an API key alone "
                     "cannot authorize videos.update / captions.insert."
@@ -246,6 +294,8 @@ class YouTubeClient:
             response = resource.list(**params).execute()
         except Exception as exc:
             # The provider exception can contain a URL with an API key.
+            if self._raise_on_fatal:
+                _raise_if_fatal(exc)
             message = f"{operation} failed ({_error_kind(exc)})"
             if strict:
                 raise YouTubeReadError(message) from None
@@ -299,7 +349,7 @@ class YouTubeClient:
             or response.get("nextPageToken")
             or [item.get("id") for item in response["items"]] != [channel_id]
         ):
-            raise YouTubeReadError("OAuth does not select the expected YouTube channel")
+            raise YouTubeAuthorizationError("OAuth does not select the expected YouTube channel")
 
     def get_video_snippet(self, video_id: str) -> VideoSnippet | None:
         """Fetch the live snippet via the Data API (videos.list, 1 unit).
@@ -409,6 +459,8 @@ class YouTubeClient:
         try:
             self.service.videos().update(part="snippet", body=snippet.to_body()).execute()
         except Exception as exc:
+            if self._raise_on_fatal:
+                _raise_if_fatal(exc)
             error = _error_kind(exc)
             logger.error("videos.update failed for %s (%s)", snippet.video_id, error)
             return UpdateResult(success=False, error=error)

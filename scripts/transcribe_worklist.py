@@ -35,8 +35,6 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "src"))
 sys.path.insert(0, str(REPO / "scripts"))
 
-from dotenv import load_dotenv  # noqa: E402
-
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 logger = logging.getLogger("transcribe_worklist")
 
@@ -95,22 +93,30 @@ def download_wav(vid: str, wav_dir: Path) -> Path:
     if wav.exists():
         logger.info("wav cached: %s", wav.name)
         return wav
+    from journal_utilities.download.downloader import _ytdlp_base_cmd
+
     logger.info("downloading audio: %s", vid)
-    subprocess.run(
-        [
-            "yt-dlp",
-            "-x",
-            "--audio-format",
-            "wav",
-            "-o",
-            str(wav_dir / f"{vid}.%(ext)s"),
-            "--",
-            f"https://www.youtube.com/watch?v={vid}",
-        ],
-        check=True,
-    )
-    if not wav.exists():
-        raise FileNotFoundError(f"yt-dlp did not produce {wav}")
+    # A timed-out conversion must not leave a partial WAV in the cache.
+    with TemporaryDirectory(dir=wav_dir) as directory:
+        staging = Path(directory)
+        subprocess.run(
+            [
+                *_ytdlp_base_cmd(),
+                "-x",
+                "--audio-format",
+                "wav",
+                "-o",
+                str(staging / f"{vid}.%(ext)s"),
+                "--",
+                f"https://www.youtube.com/watch?v={vid}",
+            ],
+            check=True,
+            timeout=600,
+        )
+        downloaded = staging / wav.name
+        if not downloaded.is_file() or not downloaded.stat().st_size:
+            raise FileNotFoundError(f"yt-dlp did not produce a nonempty {wav.name}")
+        downloaded.replace(wav)
     return wav
 
 
@@ -253,6 +259,8 @@ def main() -> int:
 
     import os
 
+    from dotenv import load_dotenv
+
     load_dotenv(REPO / ".env")
 
     hf_token = os.getenv("HF_TOKEN") or os.getenv("HUGGINGFACE_TOKEN")
@@ -299,10 +307,10 @@ def main() -> int:
             write_journal_transcript(item["dir"], item["vids"], args.work_dir)
             ready.update(item["vids"])
             logger.info("journal transcript written: %s", item["rel"])
-        except subprocess.CalledProcessError as exc:
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
             failed = True
             logger.error("audio download failed for %s: %s — skipping item", item["rel"], exc)
-        except (OSError, RuntimeError, ValueError, OverflowError) as exc:
+        except (OSError, RuntimeError, ValueError, OverflowError, IndexError) as exc:
             failed = True
             logger.error("transcription failed for %s: %s — skipping item", item["rel"], exc)
 

@@ -443,6 +443,8 @@ class DataLoader:
         numeric_fields = {"duration", "view_count", "transcript_size", "audio_size"}
         if sort_by not in sort_fields:
             sort_by = "upload_date"
+        elif sort_by == "video_id":
+            sort_by = "id"  # Public sort key maps to VideoRecord.id.
 
         def sort_key(r: VideoRecord) -> Any:  # noqa: ANN401 - heterogeneous record fields
             val = getattr(r, sort_by, "")

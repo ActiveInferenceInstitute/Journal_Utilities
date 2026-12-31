@@ -235,8 +235,10 @@ class SplitResult:
 
 
 _CHAPTER = re.compile(r'^\s*(\d{1,2}(?::\d{2}){1,2})\s+(.+?)\s*:\s*"(.*)"\s*$')
-# key = 'value' pairs; single-quoted strings honor \' escapes and may span lines.
-_KV = re.compile(r"(\w+)\s*=\s*(d?'(?:[^'\\]|\\.)*'|\d+|true|false)", re.S)
+# Consume quoted values whole, including escaped quotes, newlines and delimiters.
+_SESSION_TOKEN = re.compile(
+    r"CREATE session|;|(\w+)\s*=\s*(d?'(?:[^'\\]|\\.)*'|\d+|true|false)", re.S
+)
 
 
 def _unquote(raw: str) -> str:
@@ -261,15 +263,21 @@ def parse_split_file(text: str) -> SplitResult:
     speakers, talk titles) followed by SurQL ``CREATE session`` blocks.
     Chapters and blocks are joined by episode number == chapter order.
     """
-    text = text.translate(_CURLY)
-    head, *raw_blocks = text.split("CREATE session")
+    # Normalize chapter delimiters only. In a SurQL string, ’ is content,
+    # while an ASCII apostrophe can end the value.
+    head = text.partition("CREATE session")[0].translate(_CURLY)
     chapters = [m for line in head.splitlines() if (m := _CHAPTER.match(line))]
 
-    blocks = []
-    for raw in raw_blocks:
-        body = raw.split(";")[0] if ";" in raw else raw
-        fields = {key: _unquote(val) for key, val in _KV.findall(body)}
-        blocks.append(fields)
+    blocks: list[dict[str, str]] = []
+    fields: dict[str, str] | None = None
+    for token in _SESSION_TOKEN.finditer(text, len(head)):
+        if token[0] == "CREATE session":
+            fields = {}
+            blocks.append(fields)
+        elif token[0] == ";":
+            fields = None
+        elif fields is not None:
+            fields[token[1]] = _unquote(token[2])
     blocks.sort(key=lambda b: int(b.get("episode", 0)))
 
     if len(chapters) != len(blocks):

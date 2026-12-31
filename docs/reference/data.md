@@ -2,6 +2,15 @@
 
 The Data module (`src/journal_utilities/data/`) manages persistence using SurrealDB, ensuring data integrity through a comprehensive audit trail system.
 
+## Session split files
+
+The enrichment parser reads chapter headings and `CREATE session` statements
+from `*_split.txt`. It normalizes typographic quotes in chapter headings
+and preserves curly apostrophes, escaped quotes, semicolons and HTML
+entities inside multiline statement values. A semicolon outside a
+quoted value ends the statement, so later assignments cannot replace the
+session fields.
+
 ## database Architecture
 
 - **Database**: SurrealDB (WebSocket connection, `surrealdb>=3.0.0` async client).

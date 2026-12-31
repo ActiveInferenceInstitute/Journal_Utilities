@@ -1,8 +1,11 @@
 """Tests for scripts/transcribe_worklist.py (no GPU, no network)."""
 
 import json
+import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 REPO = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(REPO / "scripts"))
@@ -118,7 +121,6 @@ class TestWriteJournalTranscript:
 def _offline(journal, cache, *args):
     """Run the real command with local synthetic files and no engine credentials."""
     import os
-    import subprocess
 
     return subprocess.run(
         [
@@ -248,3 +250,75 @@ def test_rejects_non_regular_or_repeated_inputs(tmp_path):
             write_journal_transcript(item, vids, cache)
     assert not list(item.iterdir())
     assert original.read_text() == "hello"
+
+
+def test_download_wav_uses_browser_headers_timeout_and_cache(tmp_path, monkeypatch):
+    from transcribe_worklist import download_wav
+
+    calls = []
+
+    def download(cmd, *, check, timeout=None):
+        calls.append(cmd)
+        assert check and timeout == 600
+        assert "Mozilla/" in cmd[cmd.index("--user-agent") + 1]
+        assert "--cookies" not in cmd and "--cookies-from-browser" not in cmd
+        assert cmd[-2:] == ["--", "https://www.youtube.com/watch?v=vid00000001"]
+        Path(cmd[cmd.index("-o") + 1].replace("%(ext)s", "wav")).write_bytes(b"sample")
+
+    monkeypatch.setattr(subprocess, "run", download)
+    wav = download_wav("vid00000001", tmp_path)
+    assert wav.read_bytes() == b"sample"
+    assert download_wav("vid00000001", tmp_path) == wav
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("failure", ["timeout", "alignment"])
+def test_worklist_reports_item_failure_and_continues(tmp_path, monkeypatch, caplog, failure):
+    import transcribe_worklist as worklist
+
+    _make_item(tmp_path, "A/failed", ["vid00000001"])
+    _make_item(tmp_path, "B/cached", ["vid00000002"])
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    (cache / "vid00000002.simple.txt").write_text("original")
+    (cache / "vid00000002.simple.json").write_text('[{"text": "original"}]')
+
+    def download(cmd, *, check, timeout):
+        Path(cmd[cmd.index("-o") + 1].replace("%(ext)s", "wav")).write_bytes(b"sample")
+        if failure == "timeout":
+            raise subprocess.TimeoutExpired(cmd, timeout)
+
+    class Backend:
+        def __init__(self, *args):
+            pass
+
+        def transcribe(self, *args):
+            raise IndexError("alignment failed")
+
+    monkeypatch.setattr("dotenv.load_dotenv", lambda path: None)
+    monkeypatch.setattr(subprocess, "run", download)
+    monkeypatch.setattr(
+        "journal_utilities.transcribe.speaker_backend.SpeakerTranscriptionBackend", Backend
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "worklist",
+            "--journal",
+            str(tmp_path),
+            "--work-dir",
+            str(cache),
+            "--diarization-model",
+            str(tmp_path),
+            "--run",
+        ],
+    )
+    assert worklist.main() == 1
+    if failure == "timeout":
+        assert "audio download failed" in caplog.text
+        assert not list((cache / "wav").iterdir())
+    else:
+        assert "alignment failed" in caplog.text
+    assert not list((tmp_path / SRC_PREFIX / "A/failed").glob("transcript.*"))
+    assert (tmp_path / SRC_PREFIX / "B/cached/transcript.txt").read_text() == "original\n"

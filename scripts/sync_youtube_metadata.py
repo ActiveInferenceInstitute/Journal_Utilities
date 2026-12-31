@@ -25,12 +25,19 @@ import json
 import logging
 import os
 import sys
+import time
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from journal_utilities.ingest.enumerate import DEFAULT_CHANNEL_ID
+from journal_utilities.youtube.client import (
+    QUOTA_COSTS,
+    QuotaBudgetExceededError,
+    YouTubeAuthorizationError,
+    YouTubeReadError,
+)
 
 if TYPE_CHECKING:
     from journal_utilities.youtube.client import QuotaLedger, VideoSnippet, YouTubeClient
@@ -42,6 +49,9 @@ CHAPTERS_FILE = DATA_DIR / "input/video_chapters.json"
 BACKUP_DIR = DATA_DIR / "output/yt_backup"
 DEFAULT_JOURNAL = REPO_ROOT.parent / "ActiveInferenceJournal"
 DEFAULT_BUDGET = 10_000
+# Machine-readable stop signals for live_batch.sh. Ordinary item failures exit 1.
+EXIT_QUOTA = 3
+EXIT_AUTH = 4
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 logger = logging.getLogger("sync_youtube_metadata")
@@ -91,6 +101,18 @@ class SyncContext:
     backup_dir: Path = BACKUP_DIR
     channel_id: str = DEFAULT_CHANNEL_ID
     failures: int = 0
+    settle: int = 0
+    quota_exhausted: bool = False
+
+    def check_quota(self, *operations: str) -> bool:
+        """Check the complete next step before starting any part of it."""
+        needed = sum(QUOTA_COSTS[op] for op in operations)
+        if self.ledger.remaining >= needed:
+            return True
+        logger.error("Quota budget exhausted before %s; stopping.", " + ".join(operations))
+        self.quota_exhausted = True
+        self.failures += 1
+        return False
 
 
 def load_json(path: Path) -> dict[str, Any]:
@@ -170,8 +192,6 @@ def build_target_description(
 
 def sync_videos(ctx: SyncContext, targets: list[dict]) -> int:
     """Run the pull-assemble-push loop. Returns the number of live updates."""
-    from journal_utilities.youtube.client import QuotaBudgetExceededError
-
     updated_count = 0
     for i, v in enumerate(targets, 1):
         vid = v.get("id")
@@ -182,14 +202,9 @@ def sync_videos(ctx: SyncContext, targets: list[dict]) -> int:
         # Rule 1(a): the live snippet MUST come from the Data API in this
         # run. A failed read means no write, no preview built from fallback
         # data, no exceptions swallowed into a wipe.
-        if not ctx.ledger.can_spend("videos.list"):
-            logger.error("Quota budget exhausted before reading %s; stopping.", vid)
+        if not ctx.check_quota("videos.list"):
             break
-        try:
-            ctx.ledger.spend("videos.list")
-        except QuotaBudgetExceededError as exc:
-            logger.error("Quota budget exhausted: %s", exc)
-            break
+        ctx.ledger.spend("videos.list")
         live_snippet = ctx.client.get_video_snippet(vid)
         if live_snippet is None:
             logger.error(
@@ -256,6 +271,9 @@ def sync_videos(ctx: SyncContext, targets: list[dict]) -> int:
             and list(snippet.tags) == list(existing_tags)
         ):
             logger.info("[%d/%d] %s — no change, skipping write", i, len(targets), vid)
+            if ctx.apply and ctx.verify:
+                # The initial live read already matches the planned snippet.
+                logger.info("Verification PASSED for %s", vid)
             continue
 
         if not ctx.apply:
@@ -276,15 +294,12 @@ def sync_videos(ctx: SyncContext, targets: list[dict]) -> int:
         # Rule 1(b): backup before every write. Rule 1 guard: only snippets
         # fetched via the Data API in this run may be written.
         assert vid in ctx.api_fetched
-        if not ctx.ledger.can_spend("videos.update"):
-            logger.error("Quota budget exhausted before updating %s; stopping.", vid)
+        # Refuse a write that would leave no quota for required readback.
+        operations = ("videos.update", "videos.list") if ctx.verify else ("videos.update",)
+        if not ctx.check_quota(*operations):
             break
         backup_snippet(vid, live_snippet, backup_dir=ctx.backup_dir)
-        try:
-            ctx.ledger.spend("videos.update")
-        except QuotaBudgetExceededError as exc:
-            logger.error("Quota budget exhausted: %s", exc)
-            break
+        ctx.ledger.spend("videos.update")
         result = ctx.client.update_video_snippet(snippet, dry_run=False)
         if not result.success:
             logger.error("Failed update for %s: %s", vid, result.error)
@@ -297,12 +312,16 @@ def sync_videos(ctx: SyncContext, targets: list[dict]) -> int:
             logger.info("Verifying update on YouTube for %s...", vid)
             try:
                 ctx.ledger.spend("videos.list")
+                if ctx.settle:
+                    time.sleep(ctx.settle)
                 verified = ctx.client.get_video_snippet(vid)
                 if verified == snippet:
                     logger.info("Verification PASSED for %s", vid)
                 else:
                     logger.warning("Verification check inconclusive for %s", vid)
                     ctx.failures += 1
+            except (QuotaBudgetExceededError, YouTubeAuthorizationError):
+                raise
             except Exception as exc:
                 logger.warning("Verification read failed for %s: %s", vid, exc)
                 ctx.failures += 1
@@ -334,6 +353,12 @@ def main() -> int:
         action="store_true",
         help="Re-fetch metadata from YouTube after update to verify",
     )
+    parser.add_argument(
+        "--settle",
+        type=int,
+        default=0,
+        help="Seconds to wait after an update before the verification read (default: 0)",
+    )
     parser.add_argument("--channel-id", default=DEFAULT_CHANNEL_ID)
     parser.add_argument(
         "--quota-budget",
@@ -351,26 +376,36 @@ def main() -> int:
         "--llm-model", type=str, default=None, help="Model override for LLM chapter generation"
     )
     args = parser.parse_args()
+    if args.settle < 0:
+        parser.error("--settle must be nonnegative")
+    if args.quota_budget < 0:
+        parser.error("--quota-budget must be nonnegative")
 
-    from journal_utilities.youtube.client import (
-        QuotaBudgetExceededError,
-        QuotaLedger,
-        YouTubeClient,
-        YouTubeReadError,
-    )
+    try:
+        return _run(args)
+    except QuotaBudgetExceededError as exc:
+        logger.error("%s", exc)
+        return EXIT_QUOTA
+    except YouTubeAuthorizationError as exc:
+        logger.error("%s", exc)
+        return EXIT_AUTH
+    except YouTubeReadError as exc:
+        parser.exit(2, f"{parser.prog}: {exc}\n")
+
+
+def _run(args: argparse.Namespace) -> int:
+    from journal_utilities.youtube.client import QuotaLedger, YouTubeClient
 
     client = YouTubeClient(
         api_key=os.environ.get("YOUTUBE_API_KEY"),
         client_secrets_path=os.environ.get("YOUTUBE_CLIENT_SECRETS"),
         token_path=os.environ.get("YOUTUBE_TOKEN_PATH"),
+        raise_on_fatal=True,
     )
     item_index = load_journal_index(args.journal)
     ledger = QuotaLedger(budget=args.quota_budget)
     if args.apply:
-        try:
-            client.require_channel(args.channel_id, ledger=ledger)
-        except (YouTubeReadError, QuotaBudgetExceededError) as exc:
-            parser.exit(2, f"{parser.prog}: {exc}\n")
+        client.require_channel(args.channel_id, ledger=ledger)
 
     videos: list[dict] = []
     if CHANNEL_VIDEOS.is_file():
@@ -404,6 +439,7 @@ def main() -> int:
         chapters_map=chapters_map,
         apply=args.apply,
         verify=args.verify and args.apply,
+        settle=args.settle,
         chapter_gen=chapter_gen,
         channel_id=args.channel_id,
     )
@@ -414,7 +450,7 @@ def main() -> int:
         ledger.spent,
         ledger.budget,
     )
-    return int(ctx.failures > 0)
+    return EXIT_QUOTA if ctx.quota_exhausted else int(ctx.failures > 0)
 
 
 if __name__ == "__main__":

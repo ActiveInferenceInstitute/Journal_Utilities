@@ -50,8 +50,18 @@ repo's gitignored `.env`), `OPENROUTER_BASE_URL` (default
 `https://openrouter.ai/api/v1`).
 
 Robustness: per-request retry with exponential backoff, and a failed/truncated
-large batch is recursively split in half down to single cues (so long
-multi-line cues translate instead of falling back to English).
+large batch is recursively split in half down to single cues. The translator
+expects one nonempty string per input cue. A multiline translation can
+contain line breaks in that string. A single-element wrapper is accepted,
+but a nested list with multiple entries or a blank line that would split
+the cue triggers a retry.
+If retries fail for even one cue, the file fails and any previous translation
+stays in place.
+
+The translator checks reassembled batches and the whole file for English
+echoes. For eight or more cues, a near-verbatim response (at least 90%
+of eligible cues unchanged) fails the file. Short interjections, numbers
+and terms marked for verbatim use are excluded from that comparison.
 
 Placeholder safety: caption files whose exact bytes appear under several
 different item folders (copied placeholders) are detected via a content-md5
@@ -66,7 +76,11 @@ Both engines share the same contract:
   source caption name (drops `.en`/`.m4a` suffixes).
 - **Skip-existing** — an existing `<lang>.srt` is left untouched unless
   `--force`, and output is written atomically per file (temp + fsync + replace);
-  per-file failures are reported and make the run exit non-zero.
+  per-file failures are reported and make the run exit non-zero. A missing
+  or failed cue withholds the entire language file. A normal rerun retries
+  missing files. A failed `--force` attempt preserves the previous file.
+  Older runs may have written English fallbacks without marking them.
+  Review suspect files and use `--force` to regenerate them explicitly.
 - **Resumable** — interrupt at any point and re-run the same command; it
   continues from where translation output was missing (optionally `--skip-to`).
 - **Preserves source shape** — index + timing + CRLF reproduced verbatim, all cue

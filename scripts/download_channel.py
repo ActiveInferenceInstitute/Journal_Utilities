@@ -26,6 +26,8 @@ import argparse
 import logging
 import sys
 import time
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 # Ensure project root is importable
@@ -49,18 +51,31 @@ DEFAULT_CHANNEL_ID = "UCbPq2w41ZaJSWtpCq4BE6Dg"
 DEFAULT_OUTPUT_DIR = Path("data/output")
 
 
-def setup_logging(verbose: bool = False) -> None:
-    """Configure structured logging."""
-    level = logging.DEBUG if verbose else logging.INFO
-    logging.basicConfig(
-        level=level,
-        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-        datefmt="%Y-%m-%d %H:%M:%S",
-        handlers=[
-            logging.StreamHandler(sys.stdout),
-            logging.FileHandler("data/output/download.log", mode="a"),
-        ],
+@contextmanager
+def setup_logging(output_dir: Path, verbose: bool = False) -> Iterator[None]:
+    """Attach the download log for this run, including when run.py configured logging."""
+    root = logging.getLogger()
+    previous_level = root.level
+    formatter = logging.Formatter(
+        "%(asctime)s [%(levelname)s] %(name)s: %(message)s", datefmt="%Y-%m-%d %H:%M:%S"
     )
+    output_dir.mkdir(parents=True, exist_ok=True)
+    with closing(
+        logging.FileHandler(output_dir / "download.log", mode="a", encoding="utf-8")
+    ) as log:
+        handlers: list[logging.Handler] = [log]
+        if not root.handlers:
+            handlers.append(logging.StreamHandler(sys.stdout))
+        for handler in handlers:
+            handler.setFormatter(formatter)
+            root.addHandler(handler)
+        root.setLevel(logging.DEBUG if verbose else logging.INFO)
+        try:
+            yield
+        finally:
+            for handler in handlers:
+                root.removeHandler(handler)
+            root.setLevel(previous_level)
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -177,10 +192,12 @@ def main(argv: list[str] | None = None) -> int:
     """Main entry point."""
     args = parse_args(argv)
 
-    # Ensure output directory exists for the log file
-    args.output_dir.mkdir(parents=True, exist_ok=True)
-    setup_logging(args.verbose)
+    args.output_dir = args.output_dir.resolve()
+    with setup_logging(args.output_dir, args.verbose):
+        return _run(args)
 
+
+def _run(args: argparse.Namespace) -> int:
     logger = logging.getLogger("download_channel")
     logger.info("=" * 60)
     logger.info("Active Inference Channel Downloader")

@@ -19,20 +19,7 @@ from scripts.sync_youtube_metadata import (
 )
 
 from journal_utilities.ingest.enumerate import DEFAULT_CHANNEL_ID
-
-
-class FakeLedger:
-    def __init__(self, budget: int = 10_000):
-        self.budget = budget
-        self.spent = 0
-        self._costs = {"videos.list": 1, "videos.update": 50}
-
-    def can_spend(self, op: str) -> bool:
-        return self._costs[op] <= self.budget - self.spent
-
-    def spend(self, op: str) -> int:
-        self.spent += self._costs[op]
-        return self.budget - self.spent
+from journal_utilities.youtube.client import QuotaLedger
 
 
 @dataclass
@@ -72,7 +59,7 @@ def make_context(tmp_path: Path, client: FakeClient, index_items: list[dict], ap
     index_path.write_text(json.dumps({"items": index_items}), encoding="utf-8")
     return SyncContext(
         client=client,
-        ledger=FakeLedger(),
+        ledger=QuotaLedger(budget=10_000),
         item_index=load_journal_index(tmp_path),
         chapters_map={},
         apply=apply,
@@ -180,10 +167,12 @@ def test_unmapped_video_writes_without_guessed_link(tmp_path):
 def test_quota_exhaustion_stops_batch(tmp_path):
     client = FakeClient(snippets={f"vid{i}": FakeSnippet(f"vid{i}") for i in range(5)})
     ctx = make_context(tmp_path, client, INDEX_ITEMS, apply=True)
-    ctx.ledger = FakeLedger(budget=102)  # two full (1 read + 50 update) cycles
+    ctx.ledger = QuotaLedger(budget=102)  # two full (1 read + 50 update) cycles
     updated = sync_videos(ctx, [{"id": f"vid{i}"} for i in range(5)])
     assert updated == 2
     assert ctx.ledger.spent == 102
+    assert ctx.failures == 1
+    assert ctx.quota_exhausted
 
 
 def test_build_target_description_uses_index(tmp_path):
@@ -207,3 +196,61 @@ def test_backup_snippet_writes_timestamped_json(tmp_path):
 def test_load_journal_index_requires_file(tmp_path):
     with pytest.raises(SystemExit):
         load_journal_index(tmp_path)
+
+
+@pytest.mark.parametrize("matches", [True, False])
+def test_settle_is_between_successful_write_and_verification(
+    tmp_path, monkeypatch, caplog, matches
+):
+    events = []
+
+    class Client(FakeClient):
+        def get_video_snippet(self, video_id):
+            events.append("read")
+            return super().get_video_snippet(video_id)
+
+        def update_video_snippet(self, snippet, *, dry_run):
+            events.append("write")
+            if matches:
+                self.snippets[snippet.video_id] = snippet
+            return super().update_video_snippet(snippet, dry_run=dry_run)
+
+    client = Client({"vid_known": FakeSnippet("vid_known")})
+    ctx = make_context(tmp_path, client, INDEX_ITEMS, apply=True)
+    ctx.verify = True
+    ctx.settle = 18
+    monkeypatch.setattr("time.sleep", events.append)
+    with caplog.at_level(logging.INFO):
+        assert sync_videos(ctx, [{"id": "vid_known"}]) == 1
+    assert events == ["read", "write", 18, "read"]
+    assert ctx.ledger.spent == 52
+    assert ctx.failures == int(not matches)
+    assert ("Verification PASSED for vid_known" in caplog.text) == matches
+
+
+def test_matching_live_snippet_is_verified_without_wait_or_write(tmp_path, monkeypatch, caplog):
+    client = FakeClient({"vid_known": FakeSnippet("vid_known")})
+    ctx = make_context(tmp_path, client, INDEX_ITEMS, apply=True)
+    ctx.verify = True
+    ctx.settle = 18
+    monkeypatch.setattr("scripts.sync_youtube_metadata.time.sleep", lambda seconds: pytest.fail())
+    monkeypatch.setattr("scripts.sync_youtube_metadata.build_target_description", lambda v, d, c: d)
+    monkeypatch.setattr("scripts.sync_youtube_metadata.derive_video_tags", lambda title, tags: tags)
+    with caplog.at_level(logging.INFO):
+        assert sync_videos(ctx, [{"id": "vid_known"}]) == 0
+    assert "Verification PASSED for vid_known" in caplog.text
+    assert ctx.ledger.spent == 1
+    assert ctx.failures == client.update_calls == 0
+
+
+def test_negative_settle_is_rejected_before_api_access(monkeypatch):
+    from scripts.sync_youtube_metadata import main
+
+    monkeypatch.setattr(
+        "journal_utilities.youtube.client.YouTubeClient",
+        lambda **kw: pytest.fail("unexpected API client"),
+    )
+    monkeypatch.setattr("sys.argv", ["sync", "--apply", "--verify", "--settle=-1"])
+    with pytest.raises(SystemExit) as exc:
+        main()
+    assert exc.value.code == 2
