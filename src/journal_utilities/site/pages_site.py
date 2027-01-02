@@ -141,7 +141,11 @@ def _clips(part: dict[str, Any]) -> list[dict[str, Any]]:
         end: float | None = None
         if ch.get("end") is not None:
             end = float(ch["end"])
-        elif i + 1 < len(chapters) and chapters[i + 1].get("start") is not None:
+        elif (
+            i + 1 < len(chapters)
+            and isinstance(chapters[i + 1], dict)
+            and chapters[i + 1].get("start") is not None
+        ):
             end = float(chapters[i + 1]["start"])
         elif isinstance(duration, (int, float)):
             end = float(duration)
