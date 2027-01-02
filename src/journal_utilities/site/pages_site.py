@@ -128,24 +128,23 @@ def _clips(part: dict[str, Any]) -> list[dict[str, Any]]:
     fewer than two chapters is not a chapter structure. ``endOffsetTime`` is the
     next chapter's start, the part duration, or omitted when unknown.
     """
-    chapters = part.get("chapters")
-    if not isinstance(chapters, list) or len(chapters) < 2:
+    raw_chapters = part.get("chapters")
+    if not isinstance(raw_chapters, list):
+        return []
+    # Look ahead in the same sequence we emit, so an unusable entry between
+    # two chapters cannot extend the earlier clip over the later one.
+    chapters = [ch for ch in raw_chapters if isinstance(ch, dict) and ch.get("start") is not None]
+    if len(chapters) < 2:
         return []
     watch = str(part.get("url") or "")
     duration = part.get("duration")
     clips: list[dict[str, Any]] = []
     for i, ch in enumerate(chapters):
-        if not isinstance(ch, dict) or ch.get("start") is None:
-            continue
         start = int(float(ch["start"]))
         end: float | None = None
         if ch.get("end") is not None:
             end = float(ch["end"])
-        elif (
-            i + 1 < len(chapters)
-            and isinstance(chapters[i + 1], dict)
-            and chapters[i + 1].get("start") is not None
-        ):
+        elif i + 1 < len(chapters):
             end = float(chapters[i + 1]["start"])
         elif isinstance(duration, (int, float)):
             end = float(duration)

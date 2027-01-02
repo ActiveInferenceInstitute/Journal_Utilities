@@ -24,3 +24,21 @@ def test_non_dict_neighbor_falls_back_to_part_duration() -> None:
     assert [clip["name"] for clip in clips] == ["A", "B"]
     assert clips[0]["endOffsetTime"] == 30
     assert clips[1]["endOffsetTime"] == 100
+
+
+def test_skipped_middle_entries_do_not_create_overlapping_clips() -> None:
+    part = {
+        "duration": 100,
+        "chapters": [
+            {"title": "A", "start": 0},
+            None,
+            {"title": "missing start"},
+            {"title": "B", "start": 30},
+        ],
+    }
+    clips = _clips(part)
+    assert [(c["startOffsetTime"], c["endOffsetTime"]) for c in clips] == [(0, 30), (30, 100)]
+
+
+def test_one_usable_chapter_is_not_a_chapter_structure() -> None:
+    assert _clips({"chapters": [{"start": 0}, None]}) == []
